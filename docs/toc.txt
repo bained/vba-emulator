@@ -1,0 +1,33 @@
+# docs/toc.txt — ред на секциите в docs/index.html
+#
+# Формат:  section|<име>|<файл>
+#
+# * Редът тук определя реда на страницата.
+# * За да вмъкнеш секция: създай файла в docs/sections/ и добави ред тук.
+# * Навигацията в страничната лента НЕ идва от този файл — тя се строи от
+#   meta реда в началото на всяка секция:
+#     <!-- meta: group=Functions | name=Abs | anchor=fn-abs -->
+#   Така няма как една секция да е в менюто, но да липсва от страницата (или
+#   обратното).
+#
+# ВАЖНО: редът на секциите с еднакъв `group` трябва да е последователен,
+# иначе менюто ще покаже групата два пъти.
+
+section|Overview|00-index.html
+section|Statement index|index-lists.html
+section|Statements — control flow|stmt-control.html
+section|Statements — loops and With|stmt-loops.html
+section|Statements — variables|stmt-vars.html
+section|Statements — procedures|stmt-procs.html
+section|Operators|op-precedence.html
+section|Constants|const-all.html
+section|Functions — math|fn-math1.html
+section|Functions — random, no-ops|fn-math2.html
+section|Functions — Abs|fn-abs.html
+section|Functions — strings|fn-str1.html
+section|Functions — date and time|fn-date1.html
+section|Functions — type checks, arrays|fn-typecheck.html
+section|File I/O and lint rules|fileio-lint.html
+section|Shell (running programs)|shell.html
+section|Sandbox modes (--sandbox)|sandbox-modes.html
+

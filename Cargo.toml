@@ -1,0 +1,23 @@
+[package]
+name = "vba-emulator"
+version = "1.0.0"
+edition = "2021"
+description = "Minimal VBA interpreter for testing algorithm-style VBA code without Excel"
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/bained/vba-emulator"
+keywords = ["vba", "excel", "interpreter", "macro", "testing"]
+categories = ["development-tools::testing", "parser-implementations"]
+
+[[bin]]
+name = "vba-emulator"
+path = "src/main.rs"
+
+[lib]
+name = "vba_emulator"
+path = "src/lib.rs"
+
+[dependencies]
+# ZIP/DEFLATE for reading .xlsx (pure Rust, no C code).
+# We use only the `inflate` part; tests write ZIP with `deflate` under `Stored`.
+miniz_oxide = "0.8"

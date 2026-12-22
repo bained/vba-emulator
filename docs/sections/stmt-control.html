@@ -1,0 +1,179 @@
+<!-- meta: group=Statements | name=If ... Then | anchor=stmt-if -->
+<section class="ref" id="stmt-if">
+  <div class="ref__head">
+    <h3 class="ref__name">If … Then … Else … End If</h3>
+    <p class="ref__sig">If <i>cond</i> Then … [ElseIf <i>cond</i> Then …] [Else …] End If</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Two forms exist and they are <b>not</b> interchangeable:</p>
+  <ul>
+    <li><b>Block</b> — each branch on its own line, terminated by <code>End If</code>.</li>
+    <li><b>Single-line</b> — everything on one line, <b>no</b> <code>End If</code>.
+    Only <i>one</i> statement per branch fits.</li>
+  </ul>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    n = 7
+
+    If n &lt; 5 Then
+        Debug.Print "small"
+    ElseIf n &lt; 10 Then
+        Debug.Print "medium"
+    Else
+        Debug.Print "large"
+    End If
+
+    ' single-line form — no End If, one statement per branch
+    If n Mod 2 = 0 Then Debug.Print "even" Else Debug.Print "odd"
+End Sub</code></pre>
+  <pre class="out">medium
+odd</pre>
+  <div class="note note--warn">
+    <p><b>Gotcha:</b> the single-line form takes exactly one statement per
+    branch. If you need two, use the block form.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_if()</p>
+</section>
+
+<!-- meta: group=Statements | name=Select Case | anchor=stmt-select-case -->
+<section class="ref" id="stmt-select-case">
+  <div class="ref__head">
+    <h3 class="ref__name">Select Case</h3>
+    <p class="ref__sig">Select Case <i>subject</i> … Case <i>test</i> … End Select</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Compares the subject once against each <code>Case</code>. Supported test
+  forms: a single value, a comma list, a range (<code>3 To 5</code>), and
+  <code>Is</code> comparisons. Only the <b>first</b> matching arm runs.</p>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    n = 4
+
+    Select Case n
+        Case 1
+            Debug.Print "one"
+        Case 2, 3
+            Debug.Print "two or three"
+        Case 4 To 6
+            Debug.Print "four to six"
+        Case Is &gt; 100
+            Debug.Print "large"
+        Case Else
+            Debug.Print "other"
+    End Select
+
+    ' mixed list is allowed: a value, a range and Is in one arm
+    Select Case n
+        Case 0, 1 To 3, Is = 4
+            Debug.Print "small or exactly four"
+        Case Else
+            Debug.Print "other"
+    End Select
+End Sub</code></pre>
+  <pre class="out">four to six
+small or exactly four</pre>
+  <div class="note">
+    <p>For string subjects the comparison follows <code>Option Compare</code>.
+    This emulator behaves as <code>Option Compare Binary</code>
+    (case-sensitive), which is the VBA default.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_select()</p>
+</section>
+
+<!-- meta: group=Statements | name=For ... Next | anchor=stmt-for -->
+<section class="ref" id="stmt-for">
+  <div class="ref__head">
+    <h3 class="ref__name">For … To … [Step] … Next</h3>
+    <p class="ref__sig">For <i>i</i> = <i>start</i> To <i>end</i> [Step <i>s</i>] … Next [<i>i</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Counted loop. The <i>end</i> bound is <b>inclusive</b> and is evaluated
+  <b>once</b>, before the first iteration. A negative <code>Step</code> counts
+  down.</p>
+  <pre><code>Sub Demo()
+    Dim i As Long, s As String
+    For i = 1 To 3
+        s = s &amp; i
+    Next i
+    Debug.Print s                 ' 123
+
+    ' inclusive end
+    s = ""
+    For i = 1 To 1
+        s = s &amp; "x"
+    Next
+    Debug.Print s                 ' x
+
+    ' negative step counts down
+    s = ""
+    For i = 3 To 1 Step -1
+        s = s &amp; i
+    Next
+    Debug.Print s                 ' 321
+
+    ' a step larger than the range still runs once
+    s = ""
+    For i = 1 To 3 Step 5
+        s = s &amp; i
+    Next
+    Debug.Print s                 ' 1
+
+    ' start past the end → zero iterations
+    s = "none"
+    For i = 5 To 1
+        s = "ran"
+    Next
+    Debug.Print s                 ' none
+End Sub</code></pre>
+  <pre class="out">123
+x
+321
+1
+none</pre>
+  <div class="note note--err">
+    <p><b>Error:</b> <code>Step 0</code> is a run-time error
+    (<i>"For: Step cannot be 0"</i>) — the loop would never terminate.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_for_or_foreach()</p>
+</section>
+
+<!-- meta: group=Statements | name=For Each ... In | anchor=stmt-for-each -->
+<section class="ref" id="stmt-for-each">
+  <div class="ref__head">
+    <h3 class="ref__name">For Each … In … Next</h3>
+    <p class="ref__sig">For Each <i>v</i> In <i>collection</i> … Next [<i>v</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Iterates every element of an array, a <code>Collection</code> or a
+  <code>Dictionary</code>. The loop variable is a <b>copy</b> — assigning to it
+  inside the body does not change the collection.</p>
+  <pre><code>Sub Demo()
+    ' array
+    Dim a As Variant
+    a = Array(10, 20, 30)
+    Dim v As Variant
+    Dim sum As Long
+    For Each v In a
+        sum = sum + v
+    Next v
+    Debug.Print sum                ' 60
+
+    ' Collection
+    Dim c As Object
+    Set c = New Collection
+    c.Add "alpha"
+    c.Add "beta"
+    Dim s As String
+    For Each v In c
+        s = s &amp; v &amp; "|"
+    Next
+    Debug.Print s                  ' alpha|beta|
+End Sub</code></pre>
+  <pre class="out">60
+alpha|beta|</pre>
+  <div class="note note--warn">
+    <p><b>Dictionary:</b> <code>For Each</code> yields the <i>values</i>. For the
+    keys use <code>For Each v In d.Keys</code>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_for_or_foreach()</p>
+</section>

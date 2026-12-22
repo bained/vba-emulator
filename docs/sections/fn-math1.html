@@ -1,0 +1,276 @@
+<!-- meta: group=Functions | name=CDbl CLng CSng CBool CByte | anchor=fn-conversions -->
+<section class="ref" id="fn-conversions">
+  <div class="ref__head">
+    <h3 class="ref__name">CDbl · CLng · CSng · CBool · CByte</h3>
+    <p class="ref__sig">C<i>type</i>(expr)</p>
+    <span class="badge badge--ret">numeric / boolean</span>
+    <span class="badge badge--warn">banker's rounding</span>
+  </div>
+  <p>Numeric conversions. <code>CLng</code>, <code>CInt</code> and <code>CByte</code>
+  <b>round</b> to the nearest value (banker's rounding at exactly .5); they do
+  <b>not</b> truncate. Use <code>Int</code>/<code>Fix</code> for truncation.</p>
+  <table>
+    <tr><th>Function</th><th>Returns</th><th>Range</th></tr>
+    <tr><td><code>CDbl</code></td><td>Double (64-bit float)</td><td>±1.7e308</td></tr>
+    <tr><td><code>CSng</code></td><td>Single (32-bit float)</td><td>±3.4e38</td></tr>
+    <tr><td><code>CLng</code></td><td>Long (32-bit int)</td><td>-2 147 483 648 … 2 147 483 647</td></tr>
+    <tr><td><code>CInt</code></td><td>Integer (16-bit int)</td><td>-32 768 … 32 767</td></tr>
+    <tr><td><code>CByte</code></td><td>Byte</td><td>0 … 255</td></tr>
+    <tr><td><code>CBool</code></td><td>Boolean</td><td><code>True</code> if non-zero</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print CDbl(42)
+    Debug.Print CLng(3.7)          ' rounds, not truncates
+    Debug.Print CLng(-3.7)         ' -4
+    Debug.Print CLng(2.5)          ' 2  (banker's: nearest EVEN)
+    Debug.Print CLng(3.5)          ' 4
+    Debug.Print CSng(1.5)
+    Debug.Print CBool(0)           ' False
+    Debug.Print CBool(5)           ' True
+    Debug.Print CByte(200)
+End Sub</code></pre>
+  <pre class="out">42
+4
+-4
+2
+4
+1.5
+False
+True
+200</pre>
+  <div class="note note--err">
+    <p><b>Overflow is a run-time error</b>, not a wrap-around:
+    <code>CByte(256)</code> and <code>CInt(40000)</code> raise an error.
+    The <code>L4</code> lint rule catches the literal case before you run.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_cdbl(), bi_clng(), bi_csng(), bi_cbool(), bi_cbyte()</p>
+</section>
+
+<!-- meta: group=Functions | name=Int | anchor=fn-int -->
+<section class="ref" id="fn-int">
+  <div class="ref__head">
+    <h3 class="ref__name">Int</h3>
+    <p class="ref__sig">Int(number)</p>
+    <span class="badge badge--ret">same type as the argument</span>
+  </div>
+  <p>Rounds <b>down</b> to the nearest integer — towards <b>minus infinity</b>.
+  For negative numbers that is <i>away</i> from zero. Compare with
+  <a href="#fn-fix">Fix</a>, which truncates towards zero.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Int(3.7)           ' 3
+    Debug.Print Int(3.2)           ' 3
+    Debug.Print Int(-3.7)          ' -4  (towards -infinity)
+    Debug.Print Int(-3.2)          ' -4
+    Debug.Print Int(3)             ' 3
+    Debug.Print Fix(-3.7)          ' -3  (Fix truncates towards zero)
+End Sub</code></pre>
+  <pre class="out">3
+3
+-4
+-4
+3
+-3</pre>
+  <div class="note">
+    <p>Negative numbers are where <code>Int</code> and <code>Fix</code> differ:
+    <code>Int(-3.7)</code> is <code>-4</code>, <code>Fix(-3.7)</code> is
+    <code>-3</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_int()</p>
+</section>
+
+<!-- meta: group=Functions | name=Fix | anchor=fn-fix -->
+<section class="ref" id="fn-fix">
+  <div class="ref__head">
+    <h3 class="ref__name">Fix</h3>
+    <p class="ref__sig">Fix(number)</p>
+    <span class="badge badge--ret">same type as the argument</span>
+  </div>
+  <p>Truncates towards <b>zero</b> — drops the fractional part. Identical to
+  <code>Int</code> for positive numbers; different for negative ones.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Fix(3.7)           ' 3
+    Debug.Print Fix(-3.7)          ' -3  (towards zero)
+    Debug.Print Fix(0.9)           ' 0
+    Debug.Print Fix(-0.9)          ' 0
+End Sub</code></pre>
+  <pre class="out">3
+-3
+0
+0</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_fix()</p>
+</section>
+
+<!-- meta: group=Functions | name=Round | anchor=fn-round -->
+<section class="ref" id="fn-round">
+  <div class="ref__head">
+    <h3 class="ref__name">Round</h3>
+    <p class="ref__sig">Round(number [, digits])</p>
+    <span class="badge badge--ret">Double</span>
+    <span class="badge badge--warn">banker's rounding</span>
+  </div>
+  <p>Rounds to <i>digits</i> decimal places (default 0) using <b>banker's
+  rounding</b>: at exactly .5 it rounds to the nearest <b>even</b> number. This
+  is the VBA default and it differs from
+  <code>WorksheetFunction.Round</code>, which rounds half away from zero.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Round(2.5)         ' 2  (nearest EVEN)
+    Debug.Print Round(3.5)         ' 4  (nearest EVEN)
+    Debug.Print Round(2.4)         ' 2
+    Debug.Print Round(2.6)         ' 3
+    Debug.Print Round(1.234, 2)    ' 1.23
+    Debug.Print Round(-2.5)        ' -2
+End Sub</code></pre>
+  <pre class="out">2
+4
+2
+3
+1.23
+-2</pre>
+  <div class="note note--warn">
+    <p><b>Why "banker's"?</b> Rounding every .5 upward biases the sum of many
+    values upward. Rounding to the nearest even number keeps the bias at zero
+    over a large sample — that is why accounting software uses it.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_round()</p>
+</section>
+
+<!-- meta: group=Functions | name=Sgn | anchor=fn-sgn -->
+<section class="ref" id="fn-sgn">
+  <div class="ref__head">
+    <h3 class="ref__name">Sgn</h3>
+    <p class="ref__sig">Sgn(number)</p>
+    <span class="badge badge--ret">Integer</span>
+  </div>
+  <p>Sign of a number: <code>-1</code>, <code>0</code> or <code>1</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Sgn(-5)
+    Debug.Print Sgn(0)
+    Debug.Print Sgn(5)
+    Debug.Print Sgn(-0.001)
+End Sub</code></pre>
+  <pre class="out">-1
+0
+1
+-1</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_sgn()</p>
+</section>
+
+<!-- meta: group=Functions | name=Sqr | anchor=fn-sqr -->
+<section class="ref" id="fn-sqr">
+  <div class="ref__head">
+    <h3 class="ref__name">Sqr</h3>
+    <p class="ref__sig">Sqr(number)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>Square root. A <b>negative</b> argument is a run-time error (error 5,
+  invalid procedure call), not <code>NaN</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Sqr(16)
+    Debug.Print Sqr(9)
+    Debug.Print Sqr(0)
+    Debug.Print Sqr(2)
+End Sub</code></pre>
+  <pre class="out">4
+3
+0
+1.4142135623730951</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_sqr()</p>
+</section>
+
+<!-- meta: group=Functions | name=Exp and Log | anchor=fn-exp-log -->
+<section class="ref" id="fn-exp-log">
+  <div class="ref__head">
+    <h3 class="ref__name">Exp · Log</h3>
+    <p class="ref__sig">Exp(number) &nbsp;·&nbsp; Log(number)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p><code>Exp</code> is <i>e</i> to the given power. <code>Log</code> is the
+  <b>natural</b> logarithm (base <i>e</i>) — <b>not</b> base 10.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Exp(0)
+    Debug.Print Exp(1)
+    Debug.Print Log(1)
+    Debug.Print Log(Exp(1))
+    ' log base 10 via the change-of-base rule.
+    ' NOTE: floating point, so round the result before comparing.
+    Debug.Print Log(1000) / Log(10)
+    Debug.Print Round(Log(1000) / Log(10), 10)
+End Sub</code></pre>
+  <pre class="out">1
+2.718281828459045
+0
+1
+2.9999999999999996
+3</pre>
+  <div class="note note--warn">
+    <p><b>Common mistake:</b> writing <code>Log(100)</code> expecting 2. In VBA
+    that is 4.605… — the natural log. Use <code>Log(x)/Log(10)</code>.</p>
+    <p><b>Floating point:</b> the change-of-base result is
+    <code>2.9999999999999996</code>, not <code>3</code>. Never compare it with
+    <code>=</code>; round first.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_exp(), bi_log()</p>
+</section>
+
+<!-- meta: group=Functions | name=Sin Cos Tan Atn | anchor=fn-trig -->
+<section class="ref" id="fn-trig">
+  <div class="ref__head">
+    <h3 class="ref__name">Sin · Cos · Tan · Atn</h3>
+    <p class="ref__sig">Sin(r) · Cos(r) · Tan(r) · Atn(x)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>Trigonometry in <b>radians</b>, not degrees. There is no
+  <code>Asin</code>/<code>Acos</code> — derive them from <code>Atn</code>. π is
+  not built in; compute it as <code>4 * Atn(1)</code>.</p>
+  <pre><code>Sub Demo()
+    Const PI As Double = 3.14159265358979
+    Debug.Print Sin(0)
+    Debug.Print Cos(0)
+    Debug.Print Sin(PI / 2)
+    Debug.Print Tan(0)
+    Debug.Print Atn(1) * 4                ' PI
+    ' asin(x) = Atn(x / Sqr(1 - x*x))  — for x = 0.5 this is PI/6
+    Debug.Print Atn(0.5 / Sqr(1 - 0.25))
+End Sub</code></pre>
+  <pre class="out">0
+1
+1
+0
+3.141592653589793
+0.5235987755982989</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_sin(), bi_cos(), bi_tan(), bi_atn()</p>
+</section>
+
+<!-- meta: group=Functions | name=Val | anchor=fn-val -->
+<section class="ref" id="fn-val">
+  <div class="ref__head">
+    <h3 class="ref__name">Val</h3>
+    <p class="ref__sig">Val(string)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>Reads a number from the <b>start</b> of a string and stops at the first
+  character that cannot be part of a number. Leading spaces are skipped; leading
+  non-numeric characters (including <code>$</code>) give <code>0</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Val("42")
+    Debug.Print Val(" 12.5abc")     ' stops at "a"
+    Debug.Print Val("-7")
+    Debug.Print Val("abc")
+    Debug.Print Val("$99")          ' not locale-aware: 0
+    ' the common real-world pattern: pull the digits out of an id
+    Debug.Print Val(Mid("ID-42", 4))
+End Sub</code></pre>
+  <pre class="out">42
+12.5
+-7
+0
+0
+42</pre>
+  <div class="note">
+    <p><code>Val</code> is deliberately simple: no thousands separators, no
+    currency symbols. For locale-aware parsing use <code>CDbl</code> on a cleaned
+    string.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_val()</p>
+<div class="alias-group"><span class="alias" id="fn-cbool"></span><span class="alias" id="fn-cdbl"></span><span class="alias" id="fn-cos"></span><span class="alias" id="fn-log"></span><span class="alias" id="fn-csng"></span><span class="alias" id="fn-tan"></span><span class="alias" id="fn-clng"></span><span class="alias" id="fn-atn"></span><span class="alias" id="fn-cbyte"></span><span class="alias" id="fn-exp"></span><span class="alias" id="fn-sin"></span></div>
+</section>

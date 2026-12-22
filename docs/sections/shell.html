@@ -1,0 +1,131 @@
+<!-- meta: group=Reference | name=Shell (running programs) | anchor=shell -->
+
+<section class="ref" id="shell">
+  <div class="ref__head">
+    <h3 class="ref__name">Shell — running programs</h3>
+    <p class="ref__sig">Shell(<i>command</i> [, <i>windowstyle</i>]) &rarr; <i>task id</i></p>
+    <span class="badge badge--fn">function</span>
+    <span class="badge badge--warn">opt-in</span>
+  </div>
+
+  <p><code>Shell</code> starts an external program and returns a task id, or
+  <code>0</code> on failure. It does <b>not</b> wait — the next statement runs
+  immediately.</p>
+
+  <div class="note note--err">
+    <p><b>Disabled by default.</b> Without <code>--allow-shell</code>,
+    <code>Shell</code> returns <code>0</code> and starts nothing. It does not
+    raise an error, so code like <code>If Shell(x) = 0 Then …</code> still
+    behaves sensibly instead of crashing.</p>
+    <p>This is a separate decision from <code>--sandbox</code>: file access and
+    process execution are different risks. <code>--sandbox off</code> does
+    <b>not</b> enable <code>Shell</code>, and adding <code>--allow-shell</code>
+    does not open the file system.</p>
+  </div>
+
+  <h4>Semantics (measured against Microsoft's documentation)</h4>
+  <table>
+    <tr><th>Aspect</th><th>Excel</th><th>This emulator</th></tr>
+    <tr>
+      <td>Returns</td>
+      <td><code>Double</code> — task id, <code>0</code> on failure</td>
+      <td>the OS process id (<code>PID</code>)</td>
+    </tr>
+    <tr>
+      <td>Waits?</td>
+      <td>No — asynchronous</td>
+      <td>No — same. See <code>ShellWait</code> below</td>
+    </tr>
+    <tr>
+      <td>Missing program</td>
+      <td>raises an error</td>
+      <td>depends on the variant — see below</td>
+    </tr>
+    <tr>
+      <td>2nd argument</td>
+      <td><code>windowstyle</code> 0–6</td>
+      <td>accepted and ignored (console host)</td>
+    </tr>
+    <tr>
+      <td>How the command runs</td>
+      <td>system shell</td>
+      <td><code>cmd /C &lt;command&gt;</code> on Windows, <code>sh -c</code> elsewhere</td>
+    </tr>
+  </table>
+
+  <p>Because the command goes through <code>cmd /C</code>, everything a VBA
+  programmer writes works unchanged: <code>Shell "dir /b"</code>,
+  <code>Shell "copy a.txt b.txt"</code>, <code>Shell "notepad.exe"</code>.</p>
+
+  <h4><code>windowstyle</code> constants</h4>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Meaning</th></tr>
+    <tr><td><code>vbHide</code></td><td>0</td><td>window hidden</td></tr>
+    <tr><td><code>vbNormalFocus</code></td><td>1</td><td>normal size, focused</td></tr>
+    <tr><td><code>vbMinimizedFocus</code></td><td>2</td><td>minimised, focused</td></tr>
+    <tr><td><code>vbMaximizedFocus</code></td><td>3</td><td>maximised, focused</td></tr>
+    <tr><td><code>vbNormalNoFocus</code></td><td>4</td><td>normal size, no focus</td></tr>
+    <tr><td><code>vbMinimizedNoFocus</code></td><td>6</td><td>minimised, no focus</td></tr>
+  </table>
+  <p>They are accepted so existing code compiles and runs. A console-hosted
+  interpreter has no window to configure, so the value has no effect.</p>
+
+  <h4>Use</h4>
+  <pre><code>Sub Demo()
+    Dim id As Long
+    id = Shell("cmd /c dir /b", vbHide)
+    If id = 0 Then
+        Debug.Print "could not start"
+    Else
+        Debug.Print "started ok"
+    End If
+End Sub</code></pre>
+  <pre class="out">started ok</pre>
+  <p>The task id itself is not printed here because it is a real process id and
+  changes on every run. A program should only ever test it against
+  <code>0</code>, never compare it with a fixed number.</p>
+
+  <p class="ref__src">src/shell.rs &middot; run_async(); src/interp.rs &middot; "shell" arm</p>
+
+  <h4 style="margin-top:2rem"><code>ShellWait</code> — the waiting variant</h4>
+
+  <p>Not a VBA function — added by this emulator. It starts the program, waits
+  for it to finish, and returns the exit code. A non-zero exit becomes
+  <code>Err 5</code> with the code in the message.</p>
+
+  <p><b>Why it exists:</b> an asynchronous <code>Shell</code> in a command-line
+  tool is a race. <code>Shell "build.bat" : Debug.Print "done"</code> prints
+  "done" while the build is still running. When you actually need to know the
+  outcome, wait.</p>
+
+  <table>
+    <tr><th>Call</th><th>Waits?</th><th>Missing program</th><th>Use when</th></tr>
+    <tr>
+      <td><code>Shell(cmd)</code></td>
+      <td>no</td>
+      <td>not detected (cmd starts; the error happens later)</td>
+      <td>fire and forget</td>
+    </tr>
+    <tr>
+      <td><code>ShellWait(cmd)</code></td>
+      <td>yes</td>
+      <td><code>Err 5</code></td>
+      <td>you need the result</td>
+    </tr>
+  </table>
+
+  <pre><code>Sub Demo()
+    On Error Resume Next
+    ShellWait "cmd /c exit 0"
+    Debug.Print "success, err=" &amp; Err.Number
+    Err.Clear
+    ShellWait "cmd /c exit 7"
+    Debug.Print "failure, err=" &amp; Err.Number
+End Sub</code></pre>
+  <pre class="out">success, err=0
+failure, err=5</pre>
+
+  <p>Like <code>Shell</code>, <code>ShellWait</code> returns <code>0</code> and
+  does nothing unless <code>--allow-shell</code> is given — so the example above
+  needs the flag to show a real exit status.</p>
+</section>

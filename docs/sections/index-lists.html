@@ -1,0 +1,61 @@
+<!-- meta: group=Getting started | name=Statement index | anchor=index-statements -->
+<section id="index-statements">
+  <h2>Index — statements</h2>
+  <p>Every statement the parser accepts, with a link to its reference.</p>
+  <div class="grid">
+    <a href="#stmt-dim">Dim</a>
+    <a href="#stmt-assign">Assignment</a>
+    <a href="#stmt-set">Set</a>
+    <a href="#stmt-redim">ReDim</a>
+    <a href="#stmt-procedure">Sub / Function</a>
+    <a href="#stmt-call">Call</a>
+    <a href="#stmt-debug-print">Debug.Print</a>
+    <a href="#stmt-if">If</a>
+    <a href="#stmt-select-case">Select Case</a>
+    <a href="#stmt-for">For</a>
+    <a href="#stmt-for-each">For Each</a>
+    <a href="#stmt-do-loop">Do … Loop</a>
+    <a href="#stmt-while">While … Wend</a>
+    <a href="#stmt-with">With</a>
+    <a href="#stmt-exit">Exit</a>
+    <a href="#stmt-file-io">File I/O</a>
+  </div>
+</section>
+
+<!-- meta: group=Getting started | name=Keyword index | anchor=index-keywords -->
+<section id="index-keywords">
+  <h2>Index — keywords</h2>
+  <p>All 78 reserved words the lexer recognises. Most are covered by a statement
+  above; the rest are listed with their role.</p>
+  <table>
+    <tr><th>Keyword</th><th>Role</th></tr>
+    <tr><td><code>Sub Function Property Get Let Set</code></td><td>procedure declarations</td></tr>
+    <tr><td><code>Dim ReDim Preserve Erase</code></td><td>variables and arrays</td></tr>
+    <tr><td><code>If Then Else ElseIf End</code></td><td>branching</td></tr>
+    <tr><td><code>For To Step Next Each In</code></td><td>loops</td></tr>
+    <tr><td><code>Do Loop While Wend Until</code></td><td>loops</td></tr>
+    <tr><td><code>Select Case</code></td><td>multi-way branch</td></tr>
+    <tr><td><code>With</code></td><td>member scope</td></tr>
+    <tr><td><code>Exit</code></td><td>leave a construct</td></tr>
+    <tr><td><code>Call</code></td><td>explicit invocation</td></tr>
+    <tr><td><code>And Or Not Xor Mod Is Like</code></td><td>operators</td></tr>
+    <tr><td><code>True False Nothing Empty Null</code></td><td>literals</td></tr>
+    <tr><td><code>ByVal ByRef Optional ParamArray</code></td><td>parameter modifiers</td></tr>
+    <tr><td><code>Public Private Static</code></td><td>visibility</td></tr>
+    <tr><td><code>New Me</code></td><td>object creation and self-reference</td></tr>
+    <tr><td><code>Type Enum</code></td><td>user-defined types</td></tr>
+    <tr><td><code>Const</code></td><td>constants</td></tr>
+    <tr><td><code>On Error Resume GoTo</code></td><td>error handling and jumps</td></tr>
+    <tr><td><code>Open Close Write Input Get Put Seek Lock Unlock Binary Append</code></td><td>file I/O</td></tr>
+    <tr><td><code>Debug Print</code></td><td>output</td></tr>
+    <tr><td><code>Attribute Option Explicit</code></td><td>module directives</td></tr>
+    <tr><td><code>Version Class Begin</code></td><td><code>.cls</code> header</td></tr>
+    <tr><td><code>Assert</code></td><td><code>Debug.Assert</code></td></tr>
+  </table>
+  <div class="note">
+    <p><b><code>Version</code> and <code>Step</code> are contextual</b> — they are
+    reserved in the <code>.cls</code> header and in <code>For … Step …</code>, but
+    accepted as ordinary variable names everywhere else
+    (<code>Dim step As Long</code> works).</p>
+  </div>
+</section>

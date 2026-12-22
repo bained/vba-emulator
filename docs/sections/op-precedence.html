@@ -1,0 +1,252 @@
+<!-- meta: group=Operators | name=Precedence and all operators | anchor=op-precedence -->
+<span class="alias" id="index-operators"></span><section id="op-precedence">
+  <h2>Operators</h2>
+  <p>VBA evaluates operators in <b>12 precedence levels</b> (1 = loosest). When two
+  operators share a level, they are evaluated <b>left to right</b>.</p>
+
+  <table>
+    <tr><th>Level</th><th>Operators</th><th>Category</th></tr>
+    <tr><td>1</td><td><code>Or</code></td><td>logical</td></tr>
+    <tr><td>2</td><td><code>Xor</code></td><td>logical</td></tr>
+    <tr><td>3</td><td><code>And</code></td><td>logical</td></tr>
+    <tr><td>4</td><td><code>=</code> <code>&lt;&gt;</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>Is</code> <code>Like</code></td><td>comparison</td></tr>
+    <tr><td>5</td><td><code>&amp;</code></td><td>concatenation</td></tr>
+    <tr><td>6</td><td><code>+</code> <code>-</code></td><td>additive</td></tr>
+    <tr><td>7</td><td><code>Mod</code></td><td>modulo</td></tr>
+    <tr><td>8</td><td><code>\</code></td><td>integer division</td></tr>
+    <tr><td>9</td><td><code>*</code> <code>/</code></td><td>multiplicative</td></tr>
+    <tr><td>10</td><td><code>^</code></td><td>exponent</td></tr>
+    <tr><td>11</td><td><code>-</code> (unary), <code>Not</code></td><td>unary</td></tr>
+  </table>
+
+  <div class="note note--warn">
+    <p><b>Read the numbers the right way:</b> 1 is the <i>loosest</i> binding and
+    11 the <i>tightest</i>. So <code>*</code> (9) binds tighter than
+    <code>\</code> (8), which binds tighter than <code>Mod</code> (7), which binds
+    tighter than <code>+</code> (6).</p>
+    <p>Consequences that surprise C and Python programmers:<br>
+    <code>10 \ 3 * 2</code> is <code>10 \ (3*2)</code> = <b>1</b>, not 6.<br>
+    <code>10 + 7 Mod 3</code> is <code>10 + (7 Mod 3)</code> = <b>11</b>.</p>
+  </div>
+
+  <h3>Arithmetic</h3>
+  <pre><code>Sub Demo()
+    Debug.Print 7 + 3
+    Debug.Print 7 - 3
+    Debug.Print 7 * 3
+    Debug.Print 7 / 2           ' true division → Double
+    Debug.Print 7 \ 2           ' integer division → truncates
+    Debug.Print 7 Mod 3         ' remainder
+    Debug.Print 2 ^ 10
+End Sub</code></pre>
+  <pre class="out">10
+4
+21
+3.5
+3
+1
+1024</pre>
+
+  <h3>Integer division and Mod: sign rules</h3>
+  <p><code>\</code> truncates <b>toward zero</b> (not floor), and <code>Mod</code>
+  keeps the sign of the <b>dividend</b> (like C, unlike Python). This differs
+  from Excel's <code>MOD()</code> worksheet function.</p>
+  <pre><code>Sub Demo()
+    Debug.Print -7 \ 2          ' -3, not -4 (truncates toward zero)
+    Debug.Print 7 \ -2          ' -3
+    Debug.Print -7 Mod 3        ' -1, not 2 (sign of the dividend)
+    Debug.Print 7 Mod -3        ' 1
+End Sub</code></pre>
+  <pre class="out">-3
+-3
+-1
+1</pre>
+
+  <h3>Concatenation (&amp;)</h3>
+  <p><code>&amp;</code> turns both sides into strings and joins them. Use it
+  instead of <code>+</code> when at least one side might be a number:
+  <code>+</code> adds numbers, <code>&amp;</code> always concatenates.</p>
+  <pre><code>Sub Demo()
+    Debug.Print "a" &amp; "b"
+    Debug.Print "n=" &amp; 42             ' number → string
+    Debug.Print 1 &amp; 2                 ' numbers → "12", NOT 3
+    Debug.Print "[" &amp; Empty &amp; "]"     ' Empty → ""
+    Debug.Print "x" &amp; vbNullString
+End Sub</code></pre>
+  <pre class="out">ab
+n=42
+12
+[]
+x</pre>
+
+  <h3>Comparison</h3>
+  <p>Comparisons return <code>Boolean</code> (which is <code>-1</code> for true).
+  Numbers compare numerically; strings compare <b>character by character</b>
+  under <code>Option Compare Binary</code> — case-sensitive, and uppercase sorts
+  before lowercase.</p>
+  <pre><code>Sub Demo()
+    Debug.Print 1 &lt; 2
+    Debug.Print 1 = 1
+    Debug.Print 1 &lt;&gt; 2
+    Debug.Print 2 &gt;= 2
+    Debug.Print "abc" = "abc"
+    Debug.Print "abc" &lt; "abd"         ' lexicographic
+    Debug.Print "a" &lt; "B"             ' binary: uppercase &lt; lowercase
+    Debug.Print CInt(True)            ' True is -1
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True
+True
+True
+False
+-1</pre>
+
+  <h3>Like (pattern matching)</h3>
+  <p>Wildcard comparison. <code>Option Compare Binary</code> is the default, so
+  <code>Like</code> is <b>case-sensitive</b>.</p>
+  <table>
+    <tr><th>Pattern</th><th>Matches</th></tr>
+    <tr><td><code>*</code></td><td>zero or more characters</td></tr>
+    <tr><td><code>?</code></td><td>exactly one character</td></tr>
+    <tr><td><code>#</code></td><td>exactly one <b>digit</b></td></tr>
+    <tr><td><code>[abc]</code></td><td>one of the listed characters</td></tr>
+    <tr><td><code>[a-z]</code></td><td>one character in the range</td></tr>
+    <tr><td><code>[!abc]</code></td><td>none of the listed characters</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print "hello" Like "he*"
+    Debug.Print "hello" Like "h?llo"
+    Debug.Print "abc123" Like "???###"
+    Debug.Print "abc12" Like "???###"      ' only 2 digits
+    Debug.Print "hello" Like "h[ae]llo"
+    Debug.Print "hello" Like "h[!a]llo"
+    Debug.Print "Hello" Like "h*"          ' binary → case-sensitive
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+False
+True
+True
+False</pre>
+
+  <h3>Is (object identity)</h3>
+  <p><code>Is</code> compares <b>object references</b>, not values. Two variables
+  point at the same object only if it is literally the same object.</p>
+  <pre><code>Sub Demo()
+    Dim a As Object
+    Dim b As Object
+    Set a = CreateObject("Scripting.Dictionary")
+    Set b = a                        ' same object
+    Debug.Print a Is b
+    Set b = Nothing
+    Debug.Print a Is b
+    Debug.Print b Is Nothing
+End Sub</code></pre>
+  <pre class="out">True
+False
+True</pre>
+
+  <h3>Logical and bitwise</h3>
+  <p><code>And</code>/<code>Or</code>/<code>Xor</code> work on <b>Booleans</b>
+  (as -1 / 0) and on <b>integers</b> (bit by bit). <code>Not</code> inverts.
+  There is <b>no</b> short-circuit evaluation — both sides always run.</p>
+  <pre><code>Sub Demo()
+    Debug.Print True And False
+    Debug.Print True Or False
+    Debug.Print True Xor True
+    Debug.Print Not True
+    ' on integers: bitwise
+    Debug.Print CStr(12 And 10)      ' 8
+    Debug.Print CStr(12 Or 10)       ' 14
+    Debug.Print CStr(12 Xor 10)      ' 6
+End Sub</code></pre>
+  <pre class="out">False
+True
+False
+False
+8
+14
+6</pre>
+
+  <h4><code>Not</code> on numbers is bitwise — the trap</h4>
+  <p><code>Not</code> is not the logical negation people expect from other
+  languages. On a number it inverts <b>every bit</b>, so <code>Not 10</code> is
+  <b>-11</b>, not <code>False</code>. It is only logical when the operand is
+  already a <code>Boolean</code>.</p>
+  <table>
+    <tr><th>Expression</th><th>Result</th><th>Why</th></tr>
+    <tr><td><code>Not True</code></td><td><code>False</code></td><td>Boolean → logical</td></tr>
+    <tr><td><code>Not False</code></td><td><code>True</code></td><td>Boolean → logical</td></tr>
+    <tr><td><code>Not 0</code></td><td><code>-1</code></td><td>number → bitwise (~0)</td></tr>
+    <tr><td><code>Not 10</code></td><td><code>-11</code></td><td>number → bitwise (~10)</td></tr>
+    <tr><td><code>Not -1</code></td><td><code>0</code></td><td>number → bitwise (~-1)</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    ' Boolean: logical
+    Debug.Print Not True
+    Debug.Print Not False
+    ' number: BITWISE — not what you'd expect
+    Debug.Print Not 10
+    Debug.Print Not 0
+    Debug.Print Not -1
+    ' the safe way to negate a condition: compare first
+    Dim n As Long
+    n = 10
+    Debug.Print Not (n = 0)
+End Sub</code></pre>
+  <pre class="out">False
+True
+-11
+-1
+0
+True</pre>
+
+  <div class="note note--warn">
+    <p><b>This bites real code.</b> <code>If Not flags Then</code> where
+    <code>flags</code> is a <code>Long</code> does not test "is it zero" — it
+    inverts every bit. Write <code>If Not (flags = 0) Then</code>, or
+    <code>If flags = 0 Then</code>.</p>
+  </div>
+
+  <h4>Chaining several operators</h4>
+  <p><code>Not</code> binds tighter than <code>And</code>, which binds tighter
+  than <code>Or</code>, which binds tighter than <code>Xor</code>. All of
+  <code>And</code>/<code>Or</code>/<code>Xor</code> are <b>left-associative</b>.</p>
+  <pre><code>Sub Demo()
+    ' Not applies to True only
+    Debug.Print Not True And False       ' (Not True) And False = False
+    ' And binds tighter than Or
+    Debug.Print True And False Or True   ' (True And False) Or True = True
+    ' Xor is left-associative
+    Debug.Print True Xor True Xor True   ' (True Xor True) Xor True = True
+    ' mixing: and-or with bits
+    Debug.Print (10 And 8) Or 1          ' 8 Or 1 = 9
+End Sub</code></pre>
+  <pre class="out">False
+True
+True
+9</pre>
+
+  <h3>Precedence in practice</h3>
+  <pre><code>Sub Demo()
+    ' comparison is looser than &amp; and arithmetic
+    Debug.Print (1 + 1 = 2)
+    ' &amp; is looser than + : concatenation happens LAST
+    Debug.Print "1+1=" &amp; 1 + 1
+    ' Mod binds tighter than +
+    Debug.Print 10 + 7 Mod 3
+    ' * binds tighter than \ → 10 \ (3*2) = 10 \ 6
+    Debug.Print 10 \ 3 * 2
+    ' parentheses change it
+    Debug.Print (10 \ 3) * 2
+End Sub</code></pre>
+  <pre class="out">True
+1+1=2
+11
+1
+6</pre>
+  <p class="ref__src">src/parser.rs &middot; peek_binop() &middot; src/interp.rs &middot; eval_binop()</p>
+</section>

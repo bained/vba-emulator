@@ -1,0 +1,216 @@
+<!-- meta: group=Constants | name=Constants (vb*, xl*) | anchor=const-all -->
+<section id="const-all">
+<span class="alias" id="index-constants"></span>
+  <h2>Constants</h2>
+  <p>110 named constants are built in. They are ordinary <code>Variant</code>
+  values — you can print them, compare them and pass them, and you do not need
+  <code>Tools → References</code> for them.</p>
+
+  <h3>String constants</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Use</th></tr>
+    <tr><td><code>vbNullString</code></td><td><code>""</code></td><td>empty string, no allocation</td></tr>
+    <tr><td><code>vbNewLine</code></td><td><code>CR LF</code></td><td>line break (platform-specific in VBA; always CRLF here)</td></tr>
+    <tr><td><code>vbCrLf</code></td><td><code>CR LF</code></td><td>same as <code>vbNewLine</code></td></tr>
+    <tr><td><code>vbCr</code></td><td><code>CR</code></td><td>carriage return</td></tr>
+    <tr><td><code>vbLf</code></td><td><code>LF</code></td><td>line feed</td></tr>
+    <tr><td><code>vbTab</code></td><td><code>TAB</code></td><td>tab character</td></tr>
+    <tr><td><code>vbBack</code></td><td><code>Chr(8)</code></td><td>backspace</td></tr>
+    <tr><td><code>vbFormFeed</code></td><td><code>Chr(12)</code></td><td>form feed</td></tr>
+    <tr><td><code>vbVerticalTab</code></td><td><code>Chr(11)</code></td><td>vertical tab</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print Len(vbNullString)
+    Debug.Print Len(vbNewLine)
+    Debug.Print Len(vbCrLf)
+    Debug.Print "a" &amp; vbTab &amp; "b"
+    Debug.Print "line1" &amp; vbCrLf &amp; "line2"
+End Sub</code></pre>
+  <pre class="out">0
+2
+2
+a	b
+line1
+line2</pre>
+
+  <h3>MsgBox buttons and return values</h3>
+  <p>Two families with the <b>same numbers</b>: which buttons to show, and which
+  button the user pressed.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th></th></tr>
+    <tr><td><code>vbOKOnly</code></td><td>0</td><td>buttons: OK</td></tr>
+    <tr><td><code>vbOKCancel</code></td><td>1</td><td>buttons: OK / Cancel</td></tr>
+    <tr><td><code>vbAbortRetryIgnore</code></td><td>2</td><td>buttons: Abort / Retry / Ignore</td></tr>
+    <tr><td><code>vbYesNoCancel</code></td><td>3</td><td>buttons: Yes / No / Cancel</td></tr>
+    <tr><td><code>vbYesNo</code></td><td>4</td><td>buttons: Yes / No</td></tr>
+    <tr><td><code>vbRetryCancel</code></td><td>5</td><td>buttons: Retry / Cancel</td></tr>
+    <tr><td><code>vbOK</code></td><td>1</td><td>result: OK was pressed</td></tr>
+    <tr><td><code>vbCancel</code></td><td>2</td><td>result: Cancel</td></tr>
+    <tr><td><code>vbAbort</code></td><td>3</td><td>result: Abort</td></tr>
+    <tr><td><code>vbRetry</code></td><td>4</td><td>result: Retry</td></tr>
+    <tr><td><code>vbIgnore</code></td><td>5</td><td>result: Ignore</td></tr>
+    <tr><td><code>vbYes</code></td><td>6</td><td>result: Yes</td></tr>
+    <tr><td><code>vbNo</code></td><td>7</td><td>result: No</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print vbOKOnly
+    Debug.Print vbYesNo
+    Debug.Print vbYes
+    Debug.Print vbNo
+    ' the icon constants OR into the buttons argument
+    Debug.Print vbYesNo + vbQuestion
+    Debug.Print vbOKOnly + vbCritical
+End Sub</code></pre>
+  <pre class="out">0
+4
+6
+7
+36
+16</pre>
+  <div class="note">
+    <p><code>MsgBox(...)</code> in a headless run does not block: it logs
+    <code>[MsgBox] &lt;text&gt;</code> to the output and returns <code>vbOK</code>
+    (1). See the <a href="#index-functions">MsgBox</a> reference.</p>
+  </div>
+
+  <h3>VarType codes (vb* type constants)</h3>
+  <p>These are the values <code>VarType(x)</code> returns. <code>vbArray</code>
+  is a <b>flag</b> added to the element type for arrays.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Type</th></tr>
+    <tr><td><code>vbEmpty</code></td><td>0</td><td>Empty (uninitialised)</td></tr>
+    <tr><td><code>vbNull</code></td><td>1</td><td>Null</td></tr>
+    <tr><td><code>vbInteger</code></td><td>2</td><td>Integer</td></tr>
+    <tr><td><code>vbLong</code></td><td>3</td><td>Long</td></tr>
+    <tr><td><code>vbSingle</code></td><td>4</td><td>Single</td></tr>
+    <tr><td><code>vbDouble</code></td><td>5</td><td>Double</td></tr>
+    <tr><td><code>vbCurrency</code></td><td>6</td><td>Currency</td></tr>
+    <tr><td><code>vbDate</code></td><td>7</td><td>Date</td></tr>
+    <tr><td><code>vbString</code></td><td>8</td><td>String</td></tr>
+    <tr><td><code>vbObject</code></td><td>9</td><td>Object</td></tr>
+    <tr><td><code>vbError</code></td><td>10</td><td>Error</td></tr>
+    <tr><td><code>vbBoolean</code></td><td>11</td><td>Boolean</td></tr>
+    <tr><td><code>vbVariant</code></td><td>12</td><td>Variant</td></tr>
+    <tr><td><code>vbDataObject</code></td><td>13</td><td>data access object</td></tr>
+    <tr><td><code>vbDecimal</code></td><td>14</td><td>Decimal</td></tr>
+    <tr><td><code>vbByte</code></td><td>17</td><td>Byte</td></tr>
+    <tr><td><code>vbArray</code></td><td>8192</td><td><b>flag</b>, added to the element type</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print CStr(VarType(Empty))
+    Debug.Print CStr(VarType(42))
+    Debug.Print CStr(VarType("abc"))
+    Debug.Print CStr(VarType(True))
+    Debug.Print CStr(VarType(1.5))
+    ' an array of Variants is vbArray + vbVariant (8192 + 12)
+    Debug.Print CStr(VarType(Array(1, 2)))
+    Debug.Print vbLong
+    Debug.Print vbArray
+End Sub</code></pre>
+  <pre class="out">0
+3
+8
+11
+5
+8204
+3
+8192</pre>
+
+  <h3>Compare-mode constants</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Meaning</th></tr>
+    <tr><td><code>vbBinaryCompare</code></td><td>0</td><td>case-sensitive (the default)</td></tr>
+    <tr><td><code>vbTextCompare</code></td><td>1</td><td>case-insensitive</td></tr>
+    <tr><td><code>vbDatabaseCompare</code></td><td>2</td><td>database collation (accepted, treated as binary)</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print InStr("Hello", "L")
+    Debug.Print InStr(1, "Hello", "L", vbTextCompare)
+    Debug.Print StrComp("a", "B")
+    Debug.Print StrComp("a", "B", vbTextCompare)
+End Sub</code></pre>
+  <pre class="out">0
+3
+1
+-1</pre>
+
+  <h3>Colors (vb* color constants)</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Color</th></tr>
+    <tr><td><code>vbBlack</code></td><td>0</td><td>black</td></tr>
+    <tr><td><code>vbRed</code></td><td>255</td><td>red</td></tr>
+    <tr><td><code>vbGreen</code></td><td>65280</td><td>green</td></tr>
+    <tr><td><code>vbYellow</code></td><td>65535</td><td>yellow</td></tr>
+    <tr><td><code>vbBlue</code></td><td>16711680</td><td>blue</td></tr>
+    <tr><td><code>vbWhite</code></td><td>16777215</td><td>white</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print vbBlack
+    Debug.Print vbRed
+    Debug.Print vbGreen
+    Debug.Print vbBlue
+    Debug.Print vbWhite
+End Sub</code></pre>
+  <pre class="out">0
+255
+65280
+16711680
+16777215</pre>
+
+  <h3>Error constant</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Use</th></tr>
+    <tr><td><code>vbObjectError</code></td><td>-2147221504</td><td>base for user-defined errors: <code>vbObjectError + 100</code></td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print vbObjectError
+    Debug.Print vbObjectError + 100
+End Sub</code></pre>
+  <pre class="out">-2147221504
+-2147221404</pre>
+
+  <h3>Excel constants (xl*)</h3>
+  <p>The <code>xl*</code> enumerations Excel code uses most often. They are plain
+  numbers here, so code that passes them compiles and runs without the Excel
+  object library.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Used by</th></tr>
+    <tr><td><code>xlByRows</code></td><td>1</td><td><code>.Sort</code> orientation</td></tr>
+    <tr><td><code>xlByColumns</code></td><td>2</td><td><code>.Sort</code> orientation</td></tr>
+    <tr><td><code>xlNext</code></td><td>1</td><td><code>.Find(SearchDirection:=)</code></td></tr>
+    <tr><td><code>xlPrevious</code></td><td>2</td><td><code>.Find</code> search direction</td></tr>
+    <tr><td><code>xlWhole</code></td><td>1</td><td><code>.Find(LookAt:=)</code> whole cell</td></tr>
+    <tr><td><code>xlPart</code></td><td>2</td><td><code>.Find(LookAt:=)</code> part of cell</td></tr>
+    <tr><td><code>xlFormulas</code></td><td>-4123</td><td><code>.SpecialCells</code>, <code>.Find</code></td></tr>
+    <tr><td><code>xlValues</code></td><td>-4163</td><td><code>.SpecialCells</code>, <code>.Find</code></td></tr>
+    <tr><td><code>xlUp</code></td><td>-4162</td><td><code>End(xlUp)</code> — last used row</td></tr>
+    <tr><td><code>xlDown</code></td><td>-4121</td><td><code>End(xlDown)</code></td></tr>
+    <tr><td><code>xlToLeft</code></td><td>-4159</td><td><code>End(xlToLeft)</code></td></tr>
+    <tr><td><code>xlToRight</code></td><td>-4161</td><td><code>End(xlToRight)</code></td></tr>
+    <tr><td><code>xlAscending</code></td><td>1</td><td><code>.Sort(Order1:=)</code></td></tr>
+    <tr><td><code>xlDescending</code></td><td>2</td><td><code>.Sort(Order1:=)</code></td></tr>
+    <tr><td><code>xlContinuous</code></td><td>1</td><td><code>.Borders.LineStyle</code></td></tr>
+    <tr><td><code>xlNone</code></td><td>-4142</td><td>no border / no fill</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print xlByRows
+    Debug.Print xlByColumns
+    Debug.Print xlUp
+    Debug.Print xlToRight
+    Debug.Print xlWhole
+    Debug.Print xlValues
+End Sub</code></pre>
+  <pre class="out">1
+2
+-4162
+-4161
+1
+-4163</pre>
+  <div class="note">
+    <p><b>Why <code>xlUp</code> is negative:</b> most <code>xl*</code> enumerations
+    were assigned negative numbers by Microsoft to keep them out of the range used
+    by user-defined constants. They are just numbers — the sign does not matter
+    when you pass them along.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; lookup_constant()</p>
+</section>

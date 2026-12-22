@@ -1,0 +1,83 @@
+<!-- meta: group=Reference | name=File I/O and lint rules | anchor=stmt-file-io -->
+
+<section class="ref" id="stmt-file-io">
+  <div class="ref__head">
+    <h3 class="ref__name">File I/O — Open, Print #, Input #</h3>
+    <p class="ref__sig">Open <i>path</i> For <i>mode</i> As #<i>n</i> … Close [#<i>n</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+    <span class="badge badge--warn">sandboxed</span>
+  </div>
+  <p>VBA file I/O is <b>core language</b>, not a COM library — it needs no
+  reference. All paths are relative to a sandbox directory, so code under test
+  cannot touch real files. To work with real files, see
+  <a href="#sandbox-modes"><code>--sandbox off</code></a>.</p>
+  <table>
+    <tr><th>Mode</th><th>Effect</th></tr>
+    <tr><td><code>For Output</code></td><td>create or <b>truncate</b></td></tr>
+    <tr><td><code>For Append</code></td><td>create or write at the end</td></tr>
+    <tr><td><code>For Input</code></td><td>read; a missing file is <b>Err 53</b></td></tr>
+    <tr><td><code>For Binary</code></td><td>read/write; does <b>not</b> truncate</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim f As Integer
+    f = FreeFile
+    Open "demo.txt" For Output As #f
+    Print #f, "line1"
+    Print #f, "n="; 42            ' `;` glues: "n=42"
+    Write #f, "csv"; 7; True      ' `Write` adds quotes and commas
+    Close #f
+
+    ' read it back line by line
+    Dim s As String
+    f = FreeFile
+    Open "demo.txt" For Input As #f
+    Do While Not EOF(f)
+        Line Input #f, s
+        Debug.Print "[" &amp; s &amp; "]"
+    Loop
+    Close #f
+End Sub</code></pre>
+  <pre class="out">[line1]
+[n=42]
+["csv",7,#TRUE#]</pre>
+  <div class="note note--err">
+    <p><b><code>Print #</code> rejects a comma between arguments</b>
+    (<code>Print #f, "A", "B"</code>) with a compile error — that is Excel's
+    behaviour, and the <code>L9</code> lint rule catches it. Use <code>;</code>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_open(), parse_print_file(); src/files.rs</p>
+</section>
+
+<!-- meta: group=Getting started | name=Lint rules L1-L11 | anchor=index-lint -->
+<section id="index-lint">
+  <h2>Lint rules (L1 – L11)</h2>
+  <p><code>--lint</code> reports things Excel itself refuses, <b>before</b> you
+  paste the code into a workbook. Every rule was measured against real Excel.</p>
+  <table>
+    <tr><th>ID</th><th>Rule</th><th>What Excel says</th></tr>
+    <tr><td><b>L1</b></td><td><code>Type</code>/<code>Enum</code> after a procedure</td><td>"Only comments may appear after End Sub"</td></tr>
+    <tr><td><b>L2</b></td><td>undeclared variable with <code>Option Explicit</code></td><td>"Variable not defined"</td></tr>
+    <tr><td><b>L3</b></td><td><code>1 / 0</code> with literals</td><td>"Division by zero" — <b>compile time</b></td></tr>
+    <tr><td><b>L4</b></td><td><code>Dim n As Integer</code> with a literal outside ±32768</td><td>"Constant expression not representable"</td></tr>
+    <tr><td><b>L5</b></td><td><code>Public Type</code> in a <code>.bas</code></td><td>runtime <code>0x800A9C68</code> over COM</td></tr>
+    <tr><td><b>L6</b></td><td><code>Resume</code> without <code>On Error</code></td><td>"Resume without error"</td></tr>
+    <tr><td><b>L7</b></td><td>missing <code>Option Explicit</code></td><td>warning only</td></tr>
+    <tr><td><b>L8</b></td><td><code>Public Enum</code> in a <code>.bas</code></td><td><b>HANGS</b> on COM <code>Application.Run</code></td></tr>
+    <tr><td><b>L9</b></td><td><code>Print #f, "A", "B"</code></td><td>compile error</td></tr>
+    <tr><td><b>L10</b></td><td><code>Print #f</code> with no arguments</td><td>compile error</td></tr>
+    <tr><td><b>L11</b></td><td><code>Len(42)</code> with a numeric literal</td><td>compile error</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print "see the notes: L1-L11 are caught by --lint,"
+    Debug.Print "not at run time."
+End Sub</code></pre>
+  <pre class="out">see the notes: L1-L11 are caught by --lint,
+not at run time.</pre>
+  <div class="note note--warn">
+    <p><b>L8 is the dangerous one:</b> a <code>.bas</code> with
+    <code>Public Enum</code> makes Excel open a VBE dialog and COM
+    <code>Run</code> hangs for 45+ seconds. There is no error message — it just
+    hangs. Use <code>Private Enum</code>.</p>
+  </div>
+  <p class="ref__src">src/lint.rs</p>
+</section>

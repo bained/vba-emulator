@@ -1,0 +1,262 @@
+<!-- meta: group=Functions | name=Date serial values | anchor=date-serial -->
+<section class="ref" id="date-serial">
+  <div class="ref__head">
+    <h3 class="ref__name">Date serial numbers</h3>
+    <p class="ref__sig">CDbl(date) · DateSerial(y, m, d)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>A VBA <code>Date</code> is a <b>Double</b>: the integer part is the number of
+  days since <b>1899-12-30</b>, the fraction is the time of day. That is the OLE
+  Automation encoding Excel uses internally.</p>
+  <table>
+    <tr><th>Date</th><th>Serial</th><th></th></tr>
+    <tr><td>1899-12-30</td><td>0</td><td>the epoch</td></tr>
+    <tr><td>1899-12-31</td><td>1</td><td></td></tr>
+    <tr><td>1900-01-01</td><td>2</td><td></td></tr>
+    <tr><td>2024-01-01</td><td>45292</td><td></td></tr>
+    <tr><td>any date, 12:00</td><td>n + 0.5</td><td>noon is half a day</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print CDbl(#12/30/1899#)        ' 0  — the epoch
+    Debug.Print CDbl(#12/31/1899#)        ' 1
+    Debug.Print CDbl(#1/1/1900#)          ' 2
+    Debug.Print CDbl(#1/1/2024#)          ' 45292
+    Debug.Print CDbl(DateSerial(2024, 1, 15))
+    ' noon is exactly 0.5
+    Debug.Print CDbl(TimeSerial(12, 0, 0))
+    ' a date plus a time is one number
+    Debug.Print CDbl(DateSerial(2024, 1, 1)) + CDbl(TimeSerial(6, 0, 0))
+End Sub</code></pre>
+  <pre class="out">0
+1
+2
+45292
+45306
+0.5
+45292.25</pre>
+  <div class="note note--warn">
+    <p><b>Dates before 1900-03-01 differ from Excel by one day.</b> Excel
+    inherited a bug from Lotus 1-2-3: it treats <b>1900 as a leap year</b> and
+    reserves serial 60 for a 29 February that never existed. This emulator uses
+    the real Gregorian calendar, so:
+    <code>1900-02-28</code> is <b>59</b> here and <b>60</b> in Excel, and
+    <code>1900-03-01</code> is <b>61</b> in both. Every date from 1900-03-01
+    onwards is identical. Real business code never touches that window — but if
+    you migrate spreadsheet serials from before 1900, add 1.</p>
+  </div>
+  <p class="ref__src">src/date.rs &middot; date_serial(), parts_from_serial()</p>
+</section>
+
+<!-- meta: group=Functions | name=Year Month Day Hour Minute Second | anchor=fn-date-parts -->
+<section class="ref" id="fn-date-parts">
+  <div class="ref__head">
+    <h3 class="ref__name">Year · Month · Day · Hour · Minute · Second</h3>
+    <p class="ref__sig">Year(d) · Month(d) · Day(d) · Hour(t) · Minute(t) · Second(t)</p>
+    <span class="badge badge--ret">Integer</span>
+  </div>
+  <p>Extract one component from a date. The same six functions work on a full
+  <code>Now()</code> value — the time part is just the fraction.</p>
+  <pre><code>Sub Demo()
+    Dim d As Date
+    d = DateSerial(2024, 3, 7)
+    Debug.Print Year(d)
+    Debug.Print Month(d)
+    Debug.Print Day(d)
+
+    Dim t As Date
+    t = TimeSerial(14, 35, 9)
+    Debug.Print Hour(t)
+    Debug.Print Minute(t)
+    Debug.Print Second(t)
+End Sub</code></pre>
+  <pre class="out">2024
+3
+7
+14
+35
+9</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_year(), bi_month(), bi_day(), bi_hour(), bi_minute(), bi_second()</p>
+</section>
+
+<!-- meta: group=Functions | name=Weekday WeekdayName MonthName | anchor=fn-weekday -->
+<section class="ref" id="fn-weekday">
+  <div class="ref__head">
+    <h3 class="ref__name">Weekday · WeekdayName · MonthName</h3>
+    <p class="ref__sig">Weekday(d [, firstday]) · WeekdayName(n) · MonthName(n)</p>
+    <span class="badge badge--ret">Integer / String</span>
+  </div>
+  <p><code>Weekday</code> returns <b>1 = Sunday</b> by default
+  (<code>vbSunday</code>). The optional <i>firstday</i> rotates the numbering:
+  <code>Weekday(d, vbMonday)</code> gives 1 for Monday.</p>
+  <pre><code>Sub Demo()
+    Dim d As Date
+    d = DateSerial(2024, 3, 7)          ' a Thursday
+    Debug.Print Weekday(d)               ' 5  (1=Sun, 2=Mon, ..., 5=Thu)
+    Debug.Print Weekday(d, vbMonday)     ' 4  (1=Mon .. 4=Thu)
+    Debug.Print WeekdayName(Weekday(d))  ' Thursday
+    Debug.Print MonthName(Month(d))      ' March
+    Debug.Print MonthName(3)             ' March
+End Sub</code></pre>
+  <pre class="out">5
+4
+Thursday
+March
+March</pre>
+  <div class="note">
+    <p><b>Sunday is 1</b> in VBA — unlike most databases where Monday is 1. Pass
+    <code>vbMonday</code> explicitly if that is what you mean.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_weekday(), bi_weekdayname(), bi_monthname()</p>
+</section>
+
+<!-- meta: group=Functions | name=DateAdd and DateDiff | anchor=fn-dateadd -->
+<section class="ref" id="fn-dateadd">
+  <div class="ref__head">
+    <h3 class="ref__name">DateAdd · DateDiff</h3>
+    <p class="ref__sig">DateAdd(interval, n, date) · DateDiff(interval, d1, d2)</p>
+    <span class="badge badge--ret">Date / Long</span>
+  </div>
+  <p>The interval is a <b>string</b>, not a constant:</p>
+  <table>
+    <tr><th>Interval</th><th>Meaning</th></tr>
+    <tr><td><code>"yyyy"</code></td><td>year</td></tr>
+    <tr><td><code>"q"</code></td><td>quarter</td></tr>
+    <tr><td><code>"m"</code></td><td>month</td></tr>
+    <tr><td><code>"d"</code></td><td>day</td></tr>
+    <tr><td><code>"w"</code></td><td>weekday (same as d)</td></tr>
+    <tr><td><code>"ww"</code></td><td>week</td></tr>
+    <tr><td><code>"h"</code></td><td>hour</td></tr>
+    <tr><td><code>"n"</code></td><td><b>minute</b> (not <code>m</code>!)</td></tr>
+    <tr><td><code>"s"</code></td><td>second</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim d As Date
+    d = DateSerial(2024, 3, 7)
+    Debug.Print Format(DateAdd("m", 1, d), "yyyy-mm-dd")
+    Debug.Print Format(DateAdd("d", 30, d), "yyyy-mm-dd")
+    Debug.Print Format(DateAdd("yyyy", -1, d), "yyyy-mm-dd")
+
+    Debug.Print DateDiff("d", DateSerial(2024, 1, 1), DateSerial(2024, 1, 31))
+    Debug.Print DateDiff("m", DateSerial(2024, 1, 1), DateSerial(2024, 3, 1))
+    Debug.Print DateDiff("yyyy", DateSerial(2020, 1, 1), DateSerial(2024, 1, 1))
+End Sub</code></pre>
+  <pre class="out">2024-04-07
+2024-04-06
+2023-03-07
+30
+2
+4</pre>
+  <div class="note note--warn">
+    <p><b><code>"m"</code> is month, <code>"n"</code> is minute.</b> This is the
+    one interval choice everyone gets wrong — there is no <code>"min"</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_dateadd(), bi_datediff()</p>
+</section>
+
+<!-- meta: group=Functions | name=DateSerial TimeSerial | anchor=fn-dateserial -->
+<section class="ref" id="fn-dateserial">
+  <div class="ref__head">
+    <h3 class="ref__name">DateSerial · TimeSerial</h3>
+    <p class="ref__sig">DateSerial(y, m, d) · TimeSerial(h, m, s)</p>
+    <span class="badge badge--ret">Date</span>
+  </div>
+  <p><b>Out-of-range components roll over</b> instead of failing. Month 13 is
+  January of the next year, day 32 is the next month. That is used deliberately
+  in real code to compute "last day of the previous month".</p>
+  <pre><code>Sub Demo()
+    Debug.Print Format(DateSerial(2024, 13, 1), "yyyy-mm-dd")   ' next year
+    Debug.Print Format(DateSerial(2024, 1, 32), "yyyy-mm-dd")   ' next month
+    Debug.Print Format(DateSerial(2024, 0, 15), "yyyy-mm-dd")   ' previous December
+    Debug.Print Format(DateSerial(1900, 2, 29), "yyyy-mm-dd")   ' NOT a leap year
+    ' last day of the previous month: day 0 of this month
+    Dim d As Date
+    d = DateSerial(2024, 3, 1)
+    Debug.Print Format(DateSerial(Year(d), Month(d), 0), "yyyy-mm-dd")
+    Debug.Print Format(TimeSerial(10, 30, 0), "hh:nn:ss")
+    Debug.Print Format(TimeSerial(10, 90, 0), "hh:nn:ss")       ' 90 min rolls over
+End Sub</code></pre>
+  <pre class="out">2025-01-01
+2024-02-01
+2023-12-15
+1900-03-01
+2024-02-29
+10:30:00
+11:30:00</pre>
+  <div class="note note--warn">
+    <p><code>DateSerial(1900, 2, 29)</code> gives 1900-03-01, because 1900 is
+    <b>not</b> a real leap year (see the note on the serial-number section).</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_dateserial(), bi_timeserial()</p>
+</section>
+
+<!-- meta: group=Functions | name=DateValue TimeValue CDate | anchor=fn-datevalue -->
+<section class="ref" id="fn-datevalue">
+  <div class="ref__head">
+    <h3 class="ref__name">DateValue · TimeValue · CDate</h3>
+    <p class="ref__sig">DateValue(s) · TimeValue(s) · CDate(expr)</p>
+    <span class="badge badge--ret">Date</span>
+  </div>
+  <p>Parse a string into a date. <code>DateValue</code> keeps only the date part,
+  <code>TimeValue</code> only the time part, <code>CDate</code> keeps both.
+  Accepted formats: <code>yyyy-mm-dd</code>, <code>dd.mm.yyyy</code>,
+  <code>dd/mm/yyyy</code>, <code>mm/dd/yyyy</code>, an optional
+  <code>hh:mm:ss</code>, and a <b>time on its own</b>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Format(DateValue("2024-01-15"), "yyyy-mm-dd")
+    Debug.Print Format(DateValue("15.01.2024"), "yyyy-mm-dd")
+    Debug.Print Format(TimeValue("10:30:00"), "hh:nn:ss")
+    Debug.Print Format(TimeValue("10:30"), "hh:nn:ss")
+    Debug.Print Format(CDate("2024-01-15 10:30:00"), "yyyy-mm-dd hh:nn:ss")
+    Debug.Print Hour(TimeValue("14:05"))
+End Sub</code></pre>
+  <pre class="out">2024-01-15
+2024-01-15
+10:30:00
+10:30:00
+2024-01-15 10:30:00
+14</pre>
+  <div class="note">
+    <p>An unparseable string is a <b>run-time error</b> ("not a date"), not a
+    silent zero. That is deliberate — a zero date is 1899-12-30 and would hide
+    the problem.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_datevalue(), bi_timevalue(), bi_cdate()</p>
+</section>
+
+<!-- meta: group=Functions | name=Now Date Time Timer | anchor=fn-now -->
+<section class="ref" id="fn-now">
+  <div class="ref__head">
+    <h3 class="ref__name">Now · Date · Time · Timer</h3>
+    <p class="ref__sig">Now · Date · Time · Timer</p>
+    <span class="badge badge--ret">Date / Double</span>
+    <span class="badge badge--warn">non-deterministic</span>
+  </div>
+  <p>Current date and time. <code>Now</code> is date + time, <code>Date</code>
+  is today at midnight, <code>Time</code> is today's time, and <code>Timer</code>
+  is the number of seconds since midnight (used to measure elapsed time).</p>
+  <p>These depend on the clock, so the example below only asserts
+  <b>relationships</b> between them, not exact values.</p>
+  <pre><code>Sub Demo()
+    ' Date is Now with the time removed
+    Debug.Print (Date = DateValue(CDate(Now)))
+    ' the day part of Now is Date, so the difference is under one day
+    Debug.Print (CDbl(Now) - CDbl(Date) &lt; 1)
+    ' Timer is the seconds-of-day part as a number
+    Dim t As Double
+    t = Timer
+    Debug.Print (t &gt;= 0 And t &lt; 86400)
+    ' Date + Time reassembles Now (to the second)
+    Debug.Print (Round((CDbl(Date) + CDbl(Time)) * 86400) = Round(CDbl(Now) * 86400))
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True</pre>
+  <div class="note">
+    <p><b>For tests</b> prefer a fixed <code>DateSerial(...)</code> over
+    <code>Now()</code> — otherwise the test fails at midnight. If you must use the
+    clock, assert a relation, as above.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_now(), bi_date(), bi_time(), bi_timer()</p>
+<div class="alias-group"><span class="alias" id="fn-date"></span><span class="alias" id="fn-day"></span><span class="alias" id="fn-timer"></span><span class="alias" id="fn-cdate"></span><span class="alias" id="fn-timevalue"></span><span class="alias" id="fn-timeserial"></span><span class="alias" id="fn-hour"></span><span class="alias" id="fn-month"></span><span class="alias" id="fn-monthname"></span><span class="alias" id="fn-minute"></span><span class="alias" id="fn-second"></span><span class="alias" id="fn-time"></span><span class="alias" id="fn-weekdayname"></span><span class="alias" id="fn-year"></span><span class="alias" id="fn-datediff"></span></div>
+</section>

@@ -1,0 +1,166 @@
+<!-- meta: group=Getting started | name=Overview | anchor=overview -->
+<section id="overview">
+  <h1>vba-emulator — reference</h1>
+  <p class="lede">A VBA interpreter written in Rust, for testing algorithm-style VBA code
+  <b>without Excel</b>. This page documents every function, statement, operator
+  and constant it supports, with a working example for each.</p>
+
+  <div class="note">
+    <p><b>Every code block on this page was executed by the emulator</b>, and the
+    <code>output</code> block below it is the real stdout. If you find a mismatch
+    between this page and the emulator, one of them is a bug — please report it.</p>
+  </div>
+
+  <h2>Quick start</h2>
+  <pre><code>cargo build --release
+./target/release/vba-emulator examples/01-basics/hello.vba</code></pre>
+
+  <p>Or from Rust:</p>
+  <pre><code>use vba_emulator::{Interp, VbaValue};
+
+let mut interp = Interp::new();
+interp.load(source)?;
+let out = interp.call("Main", &amp;[])?;</code></pre>
+
+  <h2>What this page covers</h2>
+  <table>
+    <tr><th>Section</th><th>Count</th><th>What</th></tr>
+    <tr><td><a href="#index-functions">Functions</a></td><td>79</td><td>Math, string, date, type and conversion builtins</td></tr>
+    <tr><td><a href="#index-statements">Statements</a></td><td>31</td><td><code>Dim</code>, <code>If</code>, <code>For</code>, <code>With</code>, file I/O …</td></tr>
+    <tr><td><a href="#index-operators">Operators</a></td><td>25</td><td>Arithmetic, comparison, concatenation, and their precedence</td></tr>
+    <tr><td><a href="#index-constants">Constants</a></td><td>110</td><td><code>vb*</code> and <code>xl*</code> named constants</td></tr>
+    <tr><td><a href="#index-keywords">Keywords</a></td><td>78</td><td>The reserved words the lexer recognises</td></tr>
+    <tr><td><a href="#index-lint">Lint rules</a></td><td>11</td><td>L1–L11 — things Excel itself refuses</td></tr>
+  </table>
+
+  <h2>VBA semantics that surprise people</h2>
+  <table>
+    <tr><th>Rule</th><th>Example</th><th>Result</th></tr>
+    <tr><td><code>True</code> is <b>-1</b>, not 1</td><td><code>CInt(True)</code></td><td><code>-1</code></td></tr>
+    <tr><td>Strings are <b>1-based</b></td><td><code>Left("abc", 1)</code></td><td><code>"a"</code></td></tr>
+    <tr><td><code>CInt</code> uses <b>banker's rounding</b></td><td><code>CInt(2.5)</code></td><td><code>2</code></td></tr>
+    <tr><td><code>\</code> truncates toward zero</td><td><code>-7 \ 2</code></td><td><code>-3</code></td></tr>
+    <tr><td><code>Mod</code> keeps the dividend's sign</td><td><code>-7 Mod 3</code></td><td><code>-1</code></td></tr>
+    <tr><td><code>Empty</code> behaves as 0 / ""</td><td><code>Empty + 1</code></td><td><code>1</code></td></tr>
+    <tr><td><code>Null</code> propagates</td><td><code>1 + Null</code></td><td><code>Null</code></td></tr>
+  </table>
+</section>
+
+<!-- meta: group=Getting started | name=Index (all names) | anchor=index-functions -->
+<section id="index-functions">
+  <h2>Index — all names</h2>
+  <p>Every function, statement and operator this emulator supports. Click a name
+  to jump to its reference, or use the filter box in the sidebar.</p>
+
+  <h3>Math &amp; numbers</h3>
+  <div class="grid">
+    <a href="#fn-abs">Abs</a>
+    <a href="#fn-cint">CInt</a>
+    <a href="#fn-cdbl">CDbl</a>
+    <a href="#fn-clng">CLng</a>
+    <a href="#fn-csng">CSng</a>
+    <a href="#fn-cbyte">CByte</a>
+    <a href="#fn-cbool">CBool</a>
+    <a href="#fn-int">Int</a>
+    <a href="#fn-fix">Fix</a>
+    <a href="#fn-round">Round</a>
+    <a href="#fn-sgn">Sgn</a>
+    <a href="#fn-sqr">Sqr</a>
+    <a href="#fn-exp">Exp</a>
+    <a href="#fn-log">Log</a>
+    <a href="#fn-sin">Sin</a>
+    <a href="#fn-cos">Cos</a>
+    <a href="#fn-tan">Tan</a>
+    <a href="#fn-atn">Atn</a>
+    <a href="#fn-rnd">Rnd</a>
+    <a href="#fn-randomize">Randomize</a>
+    <a href="#fn-val">Val</a>
+    <a href="#fn-format">Format</a>
+  </div>
+
+  <h3>Strings</h3>
+  <div class="grid">
+    <a href="#fn-len">Len</a>
+    <a href="#fn-left">Left</a>
+    <a href="#fn-right">Right</a>
+    <a href="#fn-mid">Mid</a>
+    <a href="#fn-trim">Trim</a>
+    <a href="#fn-ltrim">LTrim</a>
+    <a href="#fn-rtrim">RTrim</a>
+    <a href="#fn-ucase">UCase</a>
+    <a href="#fn-lcase">LCase</a>
+    <a href="#fn-chr">Chr</a>
+    <a href="#fn-asc">Asc</a>
+    <a href="#fn-instr">InStr</a>
+    <a href="#fn-instrrev">InStrRev</a>
+    <a href="#fn-replace">Replace</a>
+    <a href="#fn-split">Split</a>
+    <a href="#fn-join">Join</a>
+    <a href="#fn-string">String</a>
+    <a href="#fn-space">Space</a>
+    <a href="#fn-strreverse">StrReverse</a>
+    <a href="#fn-strcomp">StrComp</a>
+    <a href="#fn-cstr">CStr</a>
+  </div>
+
+  <h3>Date &amp; time</h3>
+  <div class="grid">
+    <a href="#fn-now">Now</a>
+    <a href="#fn-date">Date</a>
+    <a href="#fn-time">Time</a>
+    <a href="#fn-timer">Timer</a>
+    <a href="#fn-year">Year</a>
+    <a href="#fn-month">Month</a>
+    <a href="#fn-day">Day</a>
+    <a href="#fn-hour">Hour</a>
+    <a href="#fn-minute">Minute</a>
+    <a href="#fn-second">Second</a>
+    <a href="#fn-weekday">Weekday</a>
+    <a href="#fn-weekdayname">WeekdayName</a>
+    <a href="#fn-monthname">MonthName</a>
+    <a href="#fn-dateadd">DateAdd</a>
+    <a href="#fn-datediff">DateDiff</a>
+    <a href="#fn-dateserial">DateSerial</a>
+    <a href="#fn-timeserial">TimeSerial</a>
+    <a href="#fn-datevalue">DateValue</a>
+    <a href="#fn-timevalue">TimeValue</a>
+    <a href="#fn-cdate">CDate</a>
+  </div>
+
+  <h3>Type checks &amp; conversion</h3>
+  <div class="grid">
+    <a href="#fn-isarray">IsArray</a>
+    <a href="#fn-isdate">IsDate</a>
+    <a href="#fn-isempty">IsEmpty</a>
+    <a href="#fn-iserror">IsError</a>
+    <a href="#fn-ismissing">IsMissing</a>
+    <a href="#fn-isnull">IsNull</a>
+    <a href="#fn-isnumeric">IsNumeric</a>
+    <a href="#fn-isobject">IsObject</a>
+    <a href="#fn-typename">TypeName</a>
+    <a href="#fn-vartype">VarType</a>
+    <a href="#fn-iif">IIf</a>
+  </div>
+
+  <h3>Arrays</h3>
+  <div class="grid">
+    <a href="#fn-array">Array</a>
+    <a href="#fn-lbound">LBound</a>
+    <a href="#fn-ubound">UBound</a>
+  </div>
+
+  <h3>Misc</h3>
+  <div class="grid">
+    <a href="#fn-beep">Beep</a>
+    <a href="#fn-doevents">DoEvents</a>
+    <a href="#stmt-file-io">File I/O</a>
+  </div>
+</section>
+
+<!-- meta: group=Functions | name=Functions | anchor=functions -->
+<section id="functions">
+  <h2>Functions</h2>
+  <p>Builtins are pure functions: no side effects except where noted
+  (<code>Rnd</code>, <code>Randomize</code>, <code>Time</code>, <code>Now</code>).
+  A wrong argument type or count is a run-time error, not a silent zero.</p>
+</section>

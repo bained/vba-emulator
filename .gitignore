@@ -1,0 +1,71 @@
+target/
+.tmp/
+
+# ---------------------------------------------------------------------------
+# PRIVATE WORKING NOTES — not part of the published project.
+# These are personal development notes (in Bulgarian) that document the
+# history and the debugging process. They are NOT needed by users or
+# contributors, so they stay local.
+# ---------------------------------------------------------------------------
+HANDOVER.md
+TODO.md
+.clinerules
+.clinerules.*
+
+# ---------------------------------------------------------------------------
+# DATA POLICY — no real client / corporate .xlsm ever goes into git.
+# This is a legal requirement (third-party intellectual property), not just
+# housekeeping. The rules below are GENERIC on purpose: they must not name any
+# specific client or project (naming one would itself be a leak).
+# ---------------------------------------------------------------------------
+# extracted VBA source (any real workbook → modules)
+scripts/_extracted/
+scripts/_svc/
+scripts/_modules/
+# unpacked .xlsm / vbaProject.bin
+scripts/_xlsm/
+# copies of real workbooks
+scripts/_*.xlsx
+scripts/_*.xlsm
+scripts/_*.zip
+# diagnostic output produced from a real file
+scripts/_parse.txt
+scripts/_verify.txt
+scripts/_extract.log
+scripts/_missing.txt
+scripts/_diag.txt
+scripts/_real.txt
+scripts/_vba.txt
+scripts/_baseline/
+# local list of client/project patterns for oss-check.sh — must never be
+# committed (the list itself would be the leak)
+scripts/.oss-patterns
+# any workbook at all, anywhere
+*.xlsm
+*.xlsb
+*.xltm
+*.xltx
+vbaProject.bin
+# generic guard for files that announce themselves as private
+*_client_*
+*confidential*
+
+# ---------------------------------------------------------------------------
+# Live Excel test (tests/excel_live)
+#
+# Output from a REAL Excel run is never committed: it contains machine-specific
+# paths (in the harness) and is the result of one Excel version/locale. Only the
+# source (LiveTest.bas) is committed, so anyone can run it locally.
+# ---------------------------------------------------------------------------
+tests/excel_live/actual/
+tests/excel_live/*.xlsm
+tests/excel_live/__helper.bas
+tests/excel_live/_*.tmp
+
+# temporary scripts and logs (see CONTRIBUTING: durable scripts have no `_`)
+scripts/_out*
+scripts/_*
+._gitmsg.txt
+*.log
+*.bak
+

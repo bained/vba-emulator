@@ -1,0 +1,3047 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vba-emulator — reference</title>
+<meta name="description" content="Complete reference for vba-emulator: a VBA interpreter in Rust for testing VBA code without Excel.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+<nav class="nav">
+  <p class="nav__brand">vba-emulator</p>
+  <p class="nav__tagline">VBA interpreter in Rust</p>
+  <a class="nav__tutorial" href="tutorial.html">New here? Start the tutorial &rarr;</a>
+  <input class="nav__search" id="search" type="search" placeholder="Filter (e.g. mid)" autocomplete="off">
+  <details class="nav__group" open><summary>Getting started</summary>
+  <a href="#overview">Overview</a>
+  <a href="#index-statements">Statement index</a>
+  </details>
+  <details class="nav__group" open><summary>Statements</summary>
+  <a href="#stmt-if">If ... Then</a>
+  <a href="#stmt-do-loop">Do ... Loop</a>
+  <a href="#stmt-dim">Dim and variables</a>
+  <a href="#stmt-procedure">Procedure (Sub/Function)</a>
+  </details>
+  <details class="nav__group" open><summary>Operators</summary>
+  <a href="#op-precedence">Precedence and all operators</a>
+  </details>
+  <details class="nav__group" open><summary>Constants</summary>
+  <a href="#const-all">Constants (vb*, xl*)</a>
+  </details>
+  <details class="nav__group" open><summary>Functions</summary>
+  <a href="#fn-conversions">CDbl CLng CSng CBool CByte</a>
+  <a href="#fn-rnd">Rnd and Randomize</a>
+  <a href="#fn-abs">Abs</a>
+  <a href="#fn-len">Len Left Right Mid</a>
+  <a href="#date-serial">Date serial values</a>
+  <a href="#fn-istype">IsArray IsDate IsEmpty IsNull</a>
+  </details>
+  <details class="nav__group" open><summary>Reference</summary>
+  <a href="#stmt-file-io">File I/O and lint rules</a>
+  <a href="#shell">Shell (running programs)</a>
+  <a href="#sandbox-modes">Sandbox modes (--sandbox)</a>
+  </details>
+</nav>
+<main class="main">
+<!-- meta: group=Getting started | name=Overview | anchor=overview -->
+<section id="overview">
+  <h1>vba-emulator — reference</h1>
+  <p class="lede">A VBA interpreter written in Rust, for testing algorithm-style VBA code
+  <b>without Excel</b>. This page documents every function, statement, operator
+  and constant it supports, with a working example for each.</p>
+
+  <div class="note">
+    <p><b>Every code block on this page was executed by the emulator</b>, and the
+    <code>output</code> block below it is the real stdout. If you find a mismatch
+    between this page and the emulator, one of them is a bug — please report it.</p>
+  </div>
+
+  <h2>Quick start</h2>
+  <pre><code>cargo build --release
+./target/release/vba-emulator examples/01-basics/hello.vba</code></pre>
+
+  <p>Or from Rust:</p>
+  <pre><code>use vba_emulator::{Interp, VbaValue};
+
+let mut interp = Interp::new();
+interp.load(source)?;
+let out = interp.call("Main", &amp;[])?;</code></pre>
+
+  <h2>What this page covers</h2>
+  <table>
+    <tr><th>Section</th><th>Count</th><th>What</th></tr>
+    <tr><td><a href="#index-functions">Functions</a></td><td>79</td><td>Math, string, date, type and conversion builtins</td></tr>
+    <tr><td><a href="#index-statements">Statements</a></td><td>31</td><td><code>Dim</code>, <code>If</code>, <code>For</code>, <code>With</code>, file I/O …</td></tr>
+    <tr><td><a href="#index-operators">Operators</a></td><td>25</td><td>Arithmetic, comparison, concatenation, and their precedence</td></tr>
+    <tr><td><a href="#index-constants">Constants</a></td><td>110</td><td><code>vb*</code> and <code>xl*</code> named constants</td></tr>
+    <tr><td><a href="#index-keywords">Keywords</a></td><td>78</td><td>The reserved words the lexer recognises</td></tr>
+    <tr><td><a href="#index-lint">Lint rules</a></td><td>11</td><td>L1–L11 — things Excel itself refuses</td></tr>
+  </table>
+
+  <h2>VBA semantics that surprise people</h2>
+  <table>
+    <tr><th>Rule</th><th>Example</th><th>Result</th></tr>
+    <tr><td><code>True</code> is <b>-1</b>, not 1</td><td><code>CInt(True)</code></td><td><code>-1</code></td></tr>
+    <tr><td>Strings are <b>1-based</b></td><td><code>Left("abc", 1)</code></td><td><code>"a"</code></td></tr>
+    <tr><td><code>CInt</code> uses <b>banker's rounding</b></td><td><code>CInt(2.5)</code></td><td><code>2</code></td></tr>
+    <tr><td><code>\</code> truncates toward zero</td><td><code>-7 \ 2</code></td><td><code>-3</code></td></tr>
+    <tr><td><code>Mod</code> keeps the dividend's sign</td><td><code>-7 Mod 3</code></td><td><code>-1</code></td></tr>
+    <tr><td><code>Empty</code> behaves as 0 / ""</td><td><code>Empty + 1</code></td><td><code>1</code></td></tr>
+    <tr><td><code>Null</code> propagates</td><td><code>1 + Null</code></td><td><code>Null</code></td></tr>
+  </table>
+</section>
+
+<!-- meta: group=Getting started | name=Index (all names) | anchor=index-functions -->
+<section id="index-functions">
+  <h2>Index — all names</h2>
+  <p>Every function, statement and operator this emulator supports. Click a name
+  to jump to its reference, or use the filter box in the sidebar.</p>
+
+  <h3>Math &amp; numbers</h3>
+  <div class="grid">
+    <a href="#fn-abs">Abs</a>
+    <a href="#fn-cint">CInt</a>
+    <a href="#fn-cdbl">CDbl</a>
+    <a href="#fn-clng">CLng</a>
+    <a href="#fn-csng">CSng</a>
+    <a href="#fn-cbyte">CByte</a>
+    <a href="#fn-cbool">CBool</a>
+    <a href="#fn-int">Int</a>
+    <a href="#fn-fix">Fix</a>
+    <a href="#fn-round">Round</a>
+    <a href="#fn-sgn">Sgn</a>
+    <a href="#fn-sqr">Sqr</a>
+    <a href="#fn-exp">Exp</a>
+    <a href="#fn-log">Log</a>
+    <a href="#fn-sin">Sin</a>
+    <a href="#fn-cos">Cos</a>
+    <a href="#fn-tan">Tan</a>
+    <a href="#fn-atn">Atn</a>
+    <a href="#fn-rnd">Rnd</a>
+    <a href="#fn-randomize">Randomize</a>
+    <a href="#fn-val">Val</a>
+    <a href="#fn-format">Format</a>
+  </div>
+
+  <h3>Strings</h3>
+  <div class="grid">
+    <a href="#fn-len">Len</a>
+    <a href="#fn-left">Left</a>
+    <a href="#fn-right">Right</a>
+    <a href="#fn-mid">Mid</a>
+    <a href="#fn-trim">Trim</a>
+    <a href="#fn-ltrim">LTrim</a>
+    <a href="#fn-rtrim">RTrim</a>
+    <a href="#fn-ucase">UCase</a>
+    <a href="#fn-lcase">LCase</a>
+    <a href="#fn-chr">Chr</a>
+    <a href="#fn-asc">Asc</a>
+    <a href="#fn-instr">InStr</a>
+    <a href="#fn-instrrev">InStrRev</a>
+    <a href="#fn-replace">Replace</a>
+    <a href="#fn-split">Split</a>
+    <a href="#fn-join">Join</a>
+    <a href="#fn-string">String</a>
+    <a href="#fn-space">Space</a>
+    <a href="#fn-strreverse">StrReverse</a>
+    <a href="#fn-strcomp">StrComp</a>
+    <a href="#fn-cstr">CStr</a>
+  </div>
+
+  <h3>Date &amp; time</h3>
+  <div class="grid">
+    <a href="#fn-now">Now</a>
+    <a href="#fn-date">Date</a>
+    <a href="#fn-time">Time</a>
+    <a href="#fn-timer">Timer</a>
+    <a href="#fn-year">Year</a>
+    <a href="#fn-month">Month</a>
+    <a href="#fn-day">Day</a>
+    <a href="#fn-hour">Hour</a>
+    <a href="#fn-minute">Minute</a>
+    <a href="#fn-second">Second</a>
+    <a href="#fn-weekday">Weekday</a>
+    <a href="#fn-weekdayname">WeekdayName</a>
+    <a href="#fn-monthname">MonthName</a>
+    <a href="#fn-dateadd">DateAdd</a>
+    <a href="#fn-datediff">DateDiff</a>
+    <a href="#fn-dateserial">DateSerial</a>
+    <a href="#fn-timeserial">TimeSerial</a>
+    <a href="#fn-datevalue">DateValue</a>
+    <a href="#fn-timevalue">TimeValue</a>
+    <a href="#fn-cdate">CDate</a>
+  </div>
+
+  <h3>Type checks &amp; conversion</h3>
+  <div class="grid">
+    <a href="#fn-isarray">IsArray</a>
+    <a href="#fn-isdate">IsDate</a>
+    <a href="#fn-isempty">IsEmpty</a>
+    <a href="#fn-iserror">IsError</a>
+    <a href="#fn-ismissing">IsMissing</a>
+    <a href="#fn-isnull">IsNull</a>
+    <a href="#fn-isnumeric">IsNumeric</a>
+    <a href="#fn-isobject">IsObject</a>
+    <a href="#fn-typename">TypeName</a>
+    <a href="#fn-vartype">VarType</a>
+    <a href="#fn-iif">IIf</a>
+  </div>
+
+  <h3>Arrays</h3>
+  <div class="grid">
+    <a href="#fn-array">Array</a>
+    <a href="#fn-lbound">LBound</a>
+    <a href="#fn-ubound">UBound</a>
+  </div>
+
+  <h3>Misc</h3>
+  <div class="grid">
+    <a href="#fn-beep">Beep</a>
+    <a href="#fn-doevents">DoEvents</a>
+    <a href="#stmt-file-io">File I/O</a>
+  </div>
+</section>
+
+<!-- meta: group=Functions | name=Functions | anchor=functions -->
+<section id="functions">
+  <h2>Functions</h2>
+  <p>Builtins are pure functions: no side effects except where noted
+  (<code>Rnd</code>, <code>Randomize</code>, <code>Time</code>, <code>Now</code>).
+  A wrong argument type or count is a run-time error, not a silent zero.</p>
+</section>
+<!-- meta: group=Getting started | name=Statement index | anchor=index-statements -->
+<section id="index-statements">
+  <h2>Index — statements</h2>
+  <p>Every statement the parser accepts, with a link to its reference.</p>
+  <div class="grid">
+    <a href="#stmt-dim">Dim</a>
+    <a href="#stmt-assign">Assignment</a>
+    <a href="#stmt-set">Set</a>
+    <a href="#stmt-redim">ReDim</a>
+    <a href="#stmt-procedure">Sub / Function</a>
+    <a href="#stmt-call">Call</a>
+    <a href="#stmt-debug-print">Debug.Print</a>
+    <a href="#stmt-if">If</a>
+    <a href="#stmt-select-case">Select Case</a>
+    <a href="#stmt-for">For</a>
+    <a href="#stmt-for-each">For Each</a>
+    <a href="#stmt-do-loop">Do … Loop</a>
+    <a href="#stmt-while">While … Wend</a>
+    <a href="#stmt-with">With</a>
+    <a href="#stmt-exit">Exit</a>
+    <a href="#stmt-file-io">File I/O</a>
+  </div>
+</section>
+
+<!-- meta: group=Getting started | name=Keyword index | anchor=index-keywords -->
+<section id="index-keywords">
+  <h2>Index — keywords</h2>
+  <p>All 78 reserved words the lexer recognises. Most are covered by a statement
+  above; the rest are listed with their role.</p>
+  <table>
+    <tr><th>Keyword</th><th>Role</th></tr>
+    <tr><td><code>Sub Function Property Get Let Set</code></td><td>procedure declarations</td></tr>
+    <tr><td><code>Dim ReDim Preserve Erase</code></td><td>variables and arrays</td></tr>
+    <tr><td><code>If Then Else ElseIf End</code></td><td>branching</td></tr>
+    <tr><td><code>For To Step Next Each In</code></td><td>loops</td></tr>
+    <tr><td><code>Do Loop While Wend Until</code></td><td>loops</td></tr>
+    <tr><td><code>Select Case</code></td><td>multi-way branch</td></tr>
+    <tr><td><code>With</code></td><td>member scope</td></tr>
+    <tr><td><code>Exit</code></td><td>leave a construct</td></tr>
+    <tr><td><code>Call</code></td><td>explicit invocation</td></tr>
+    <tr><td><code>And Or Not Xor Mod Is Like</code></td><td>operators</td></tr>
+    <tr><td><code>True False Nothing Empty Null</code></td><td>literals</td></tr>
+    <tr><td><code>ByVal ByRef Optional ParamArray</code></td><td>parameter modifiers</td></tr>
+    <tr><td><code>Public Private Static</code></td><td>visibility</td></tr>
+    <tr><td><code>New Me</code></td><td>object creation and self-reference</td></tr>
+    <tr><td><code>Type Enum</code></td><td>user-defined types</td></tr>
+    <tr><td><code>Const</code></td><td>constants</td></tr>
+    <tr><td><code>On Error Resume GoTo</code></td><td>error handling and jumps</td></tr>
+    <tr><td><code>Open Close Write Input Get Put Seek Lock Unlock Binary Append</code></td><td>file I/O</td></tr>
+    <tr><td><code>Debug Print</code></td><td>output</td></tr>
+    <tr><td><code>Attribute Option Explicit</code></td><td>module directives</td></tr>
+    <tr><td><code>Version Class Begin</code></td><td><code>.cls</code> header</td></tr>
+    <tr><td><code>Assert</code></td><td><code>Debug.Assert</code></td></tr>
+  </table>
+  <div class="note">
+    <p><b><code>Version</code> and <code>Step</code> are contextual</b> — they are
+    reserved in the <code>.cls</code> header and in <code>For … Step …</code>, but
+    accepted as ordinary variable names everywhere else
+    (<code>Dim step As Long</code> works).</p>
+  </div>
+</section>
+<!-- meta: group=Statements | name=If ... Then | anchor=stmt-if -->
+<section class="ref" id="stmt-if">
+  <div class="ref__head">
+    <h3 class="ref__name">If … Then … Else … End If</h3>
+    <p class="ref__sig">If <i>cond</i> Then … [ElseIf <i>cond</i> Then …] [Else …] End If</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Two forms exist and they are <b>not</b> interchangeable:</p>
+  <ul>
+    <li><b>Block</b> — each branch on its own line, terminated by <code>End If</code>.</li>
+    <li><b>Single-line</b> — everything on one line, <b>no</b> <code>End If</code>.
+    Only <i>one</i> statement per branch fits.</li>
+  </ul>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    n = 7
+
+    If n &lt; 5 Then
+        Debug.Print "small"
+    ElseIf n &lt; 10 Then
+        Debug.Print "medium"
+    Else
+        Debug.Print "large"
+    End If
+
+    ' single-line form — no End If, one statement per branch
+    If n Mod 2 = 0 Then Debug.Print "even" Else Debug.Print "odd"
+End Sub</code></pre>
+  <pre class="out">medium
+odd</pre>
+  <div class="note note--warn">
+    <p><b>Gotcha:</b> the single-line form takes exactly one statement per
+    branch. If you need two, use the block form.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_if()</p>
+</section>
+
+<!-- meta: group=Statements | name=Select Case | anchor=stmt-select-case -->
+<section class="ref" id="stmt-select-case">
+  <div class="ref__head">
+    <h3 class="ref__name">Select Case</h3>
+    <p class="ref__sig">Select Case <i>subject</i> … Case <i>test</i> … End Select</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Compares the subject once against each <code>Case</code>. Supported test
+  forms: a single value, a comma list, a range (<code>3 To 5</code>), and
+  <code>Is</code> comparisons. Only the <b>first</b> matching arm runs.</p>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    n = 4
+
+    Select Case n
+        Case 1
+            Debug.Print "one"
+        Case 2, 3
+            Debug.Print "two or three"
+        Case 4 To 6
+            Debug.Print "four to six"
+        Case Is &gt; 100
+            Debug.Print "large"
+        Case Else
+            Debug.Print "other"
+    End Select
+
+    ' mixed list is allowed: a value, a range and Is in one arm
+    Select Case n
+        Case 0, 1 To 3, Is = 4
+            Debug.Print "small or exactly four"
+        Case Else
+            Debug.Print "other"
+    End Select
+End Sub</code></pre>
+  <pre class="out">four to six
+small or exactly four</pre>
+  <div class="note">
+    <p>For string subjects the comparison follows <code>Option Compare</code>.
+    This emulator behaves as <code>Option Compare Binary</code>
+    (case-sensitive), which is the VBA default.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_select()</p>
+</section>
+
+<!-- meta: group=Statements | name=For ... Next | anchor=stmt-for -->
+<section class="ref" id="stmt-for">
+  <div class="ref__head">
+    <h3 class="ref__name">For … To … [Step] … Next</h3>
+    <p class="ref__sig">For <i>i</i> = <i>start</i> To <i>end</i> [Step <i>s</i>] … Next [<i>i</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Counted loop. The <i>end</i> bound is <b>inclusive</b> and is evaluated
+  <b>once</b>, before the first iteration. A negative <code>Step</code> counts
+  down.</p>
+  <pre><code>Sub Demo()
+    Dim i As Long, s As String
+    For i = 1 To 3
+        s = s &amp; i
+    Next i
+    Debug.Print s                 ' 123
+
+    ' inclusive end
+    s = ""
+    For i = 1 To 1
+        s = s &amp; "x"
+    Next
+    Debug.Print s                 ' x
+
+    ' negative step counts down
+    s = ""
+    For i = 3 To 1 Step -1
+        s = s &amp; i
+    Next
+    Debug.Print s                 ' 321
+
+    ' a step larger than the range still runs once
+    s = ""
+    For i = 1 To 3 Step 5
+        s = s &amp; i
+    Next
+    Debug.Print s                 ' 1
+
+    ' start past the end → zero iterations
+    s = "none"
+    For i = 5 To 1
+        s = "ran"
+    Next
+    Debug.Print s                 ' none
+End Sub</code></pre>
+  <pre class="out">123
+x
+321
+1
+none</pre>
+  <div class="note note--err">
+    <p><b>Error:</b> <code>Step 0</code> is a run-time error
+    (<i>"For: Step cannot be 0"</i>) — the loop would never terminate.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_for_or_foreach()</p>
+</section>
+
+<!-- meta: group=Statements | name=For Each ... In | anchor=stmt-for-each -->
+<section class="ref" id="stmt-for-each">
+  <div class="ref__head">
+    <h3 class="ref__name">For Each … In … Next</h3>
+    <p class="ref__sig">For Each <i>v</i> In <i>collection</i> … Next [<i>v</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Iterates every element of an array, a <code>Collection</code> or a
+  <code>Dictionary</code>. The loop variable is a <b>copy</b> — assigning to it
+  inside the body does not change the collection.</p>
+  <pre><code>Sub Demo()
+    ' array
+    Dim a As Variant
+    a = Array(10, 20, 30)
+    Dim v As Variant
+    Dim sum As Long
+    For Each v In a
+        sum = sum + v
+    Next v
+    Debug.Print sum                ' 60
+
+    ' Collection
+    Dim c As Object
+    Set c = New Collection
+    c.Add "alpha"
+    c.Add "beta"
+    Dim s As String
+    For Each v In c
+        s = s &amp; v &amp; "|"
+    Next
+    Debug.Print s                  ' alpha|beta|
+End Sub</code></pre>
+  <pre class="out">60
+alpha|beta|</pre>
+  <div class="note note--warn">
+    <p><b>Dictionary:</b> <code>For Each</code> yields the <i>values</i>. For the
+    keys use <code>For Each v In d.Keys</code>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_for_or_foreach()</p>
+</section>
+<!-- meta: group=Statements | name=Do ... Loop | anchor=stmt-do-loop -->
+<section class="ref" id="stmt-do-loop">
+  <div class="ref__head">
+    <h3 class="ref__name">Do … Loop</h3>
+    <p class="ref__sig">Do [{While|Until} <i>cond</i>] … Loop [{While|Until} <i>cond</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Four shapes. The condition can be checked <b>before</b> the body
+  (<code>Do While … Loop</code>) or <b>after</b> it (<code>Do … Loop While</code>),
+  and it can be negated with <code>Until</code>.</p>
+  <table>
+    <tr><th>Form</th><th>Body runs</th><th>Condition checked</th></tr>
+    <tr><td><code>Do While c … Loop</code></td><td>while c is true</td><td>before</td></tr>
+    <tr><td><code>Do Until c … Loop</code></td><td>until c becomes true</td><td>before</td></tr>
+    <tr><td><code>Do … Loop While c</code></td><td>at least once</td><td>after</td></tr>
+    <tr><td><code>Do … Loop Until c</code></td><td>at least once</td><td>after</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim i As Long
+
+    ' condition first
+    i = 0
+    Do While i &lt; 3
+        i = i + 1
+    Loop
+    Debug.Print i                 ' 3
+
+    ' Do Until is the negation
+    i = 0
+    Do Until i = 3
+        i = i + 1
+    Loop
+    Debug.Print i                 ' 3
+
+    ' condition last → body runs at least once, even when already false
+    i = 10
+    Do
+        i = i + 1
+    Loop While i &lt; 5
+    Debug.Print i                 ' 11
+
+    ' Exit Do leaves immediately
+    i = 0
+    Do While True
+        i = i + 1
+        If i = 4 Then Exit Do
+    Loop
+    Debug.Print i                 ' 4
+End Sub</code></pre>
+  <pre class="out">3
+3
+11
+4</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_do()</p>
+</section>
+
+<!-- meta: group=Statements | name=While ... Wend | anchor=stmt-while -->
+<section class="ref" id="stmt-while">
+  <div class="ref__head">
+    <h3 class="ref__name">While … Wend</h3>
+    <p class="ref__sig">While <i>cond</i> … Wend</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>The pre-VBA loop, kept because old macro code still uses it. It is exactly
+  equivalent to <code>Do While cond … Loop</code>. <b>There is no <code>Exit</code></b>
+  — to break out early you must use <code>GoTo</code> or convert to <code>Do</code>.</p>
+  <pre><code>Sub Demo()
+    Dim i As Long
+    Dim s As String
+    i = 1
+    While i &lt;= 3
+        s = s &amp; i
+        i = i + 1
+    Wend
+    Debug.Print s                 ' 123
+End Sub</code></pre>
+  <pre class="out">123</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_while()</p>
+</section>
+
+<!-- meta: group=Statements | name=With ... End With | anchor=stmt-with -->
+<section class="ref" id="stmt-with">
+  <div class="ref__head">
+    <h3 class="ref__name">With … End With</h3>
+    <p class="ref__sig">With <i>expr</i> … End With</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Evaluates the target <b>once</b> and runs every <code>.member</code> inside
+  against it. Works on any expression, not just a variable name. With-blocks can
+  be nested; an inner block shadows an outer one.</p>
+  <pre><code>Sub Demo()
+    Dim d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+
+    With d
+        .Add "name", "Ada"            ' method WITHOUT parentheses
+        .Add "year", 1815
+        Debug.Print .Count            ' property without parentheses
+        Debug.Print .Item("name")     ' method WITH parentheses
+        Debug.Print .Item("year")
+    End With
+
+    ' With over an expression, not just a variable name
+    With CreateObject("Scripting.Dictionary")
+        .Add "k", "v"
+        Debug.Print .Item("k")
+    End With
+
+    ' the values really were stored in the dictionary
+    Debug.Print d("name")
+End Sub</code></pre>
+  <pre class="out">2
+Ada
+1815
+v
+Ada</pre>
+  <div class="note note--warn">
+    <p><b>Both call forms work:</b> <code>.Add "k", "v"</code> (no parentheses)
+    and <code>.Item("k")</code> (with parentheses). A method that does not exist
+    is an error, not a silent no-op — a typo inside <code>With</code> fails
+    loudly.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_with()</p>
+</section>
+
+<!-- meta: group=Statements | name=Exit | anchor=stmt-exit -->
+<section class="ref" id="stmt-exit">
+  <div class="ref__head">
+    <h3 class="ref__name">Exit</h3>
+    <p class="ref__sig">Exit {Sub | Function | Property | For | Do}</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Leaves the innermost enclosing construct immediately.</p>
+  <table>
+    <tr><th>Form</th><th>Leaves</th></tr>
+    <tr><td><code>Exit Sub</code></td><td>the whole procedure</td></tr>
+    <tr><td><code>Exit Function</code></td><td>the whole function (returns its current value)</td></tr>
+    <tr><td><code>Exit For</code></td><td>the innermost <code>For</code> / <code>For Each</code></td></tr>
+    <tr><td><code>Exit Do</code></td><td>the innermost <code>Do</code> loop</td></tr>
+  </table>
+  <pre><code>Function FirstMatch(a As Variant, target As Variant) As Long
+    Dim i As Long
+    For i = LBound(a) To UBound(a)
+        If a(i) = target Then
+            FirstMatch = i
+            Exit Function        ' early return — leaves the function
+        End If
+    Next
+    FirstMatch = -1
+End Function
+
+Sub Demo()
+    Debug.Print FirstMatch(Array(5, 6, 7), 6)    ' 1
+    Debug.Print FirstMatch(Array(5, 6, 7), 9)    ' -1
+
+    ' Exit Sub stops the procedure
+    Dim i As Long
+    For i = 1 To 10
+        If i = 3 Then Exit For
+    Next
+    Debug.Print i                                ' 3
+End Sub</code></pre>
+  <pre class="out">1
+-1
+3</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_exit()</p>
+</section>
+<!-- meta: group=Statements | name=Dim and variables | anchor=stmt-dim -->
+<section class="ref" id="stmt-dim">
+  <div class="ref__head">
+    <h3 class="ref__name">Dim</h3>
+    <p class="ref__sig">Dim <i>name</i> [<i>bounds</i>] [As <i>type</i>] [, …]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Declares a local variable or an array. Without a type it is a
+  <code>Variant</code>. Arrays are <b>0-based</b> by default; use
+  <code>1 To n</code> to start at 1. Declared variables get a default value, not
+  <code>Empty</code>.</p>
+  <table>
+    <tr><th>Type</th><th>Default</th></tr>
+    <tr><td><code>Long</code>, <code>Integer</code>, <code>Byte</code></td><td><code>0</code></td></tr>
+    <tr><td><code>Double</code>, <code>Single</code>, <code>Currency</code></td><td><code>0</code></td></tr>
+    <tr><td><code>String</code></td><td><code>""</code></td></tr>
+    <tr><td><code>Boolean</code></td><td><code>False</code></td></tr>
+    <tr><td><code>Object</code></td><td><code>Nothing</code></td></tr>
+    <tr><td><code>Variant</code> (no <code>As</code>)</td><td><code>Empty</code></td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    Dim s As String
+    Dim b As Boolean
+    Dim flag As Variant
+    Debug.Print n &amp; "|" &amp; s &amp; "|" &amp; CStr(b) &amp; "|" &amp; CStr(IsEmpty(flag))
+
+    ' several on one line
+    Dim x As Long, y As Long
+    x = 1: y = 2
+    Debug.Print x + y
+
+    ' arrays
+    Dim a(1 To 3) As Long                 ' 1-based, 3 slots
+    a(1) = 10
+    Debug.Print LBound(a) &amp; ".." &amp; UBound(a)
+    Debug.Print a(1) &amp; "|" &amp; a(2)
+
+    Dim z(2) As Long                      ' 0-based, 3 slots (0,1,2)
+    Debug.Print LBound(z) &amp; ".." &amp; UBound(z)
+
+    Dim dyn() As Long                     ' dynamic — needs ReDim
+    ReDim dyn(1 To 5)
+    Debug.Print UBound(dyn)
+End Sub</code></pre>
+  <pre class="out">0||False|True
+3
+1..3
+10|0
+0..2
+5</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_dim()</p>
+</section>
+
+<!-- meta: group=Statements | name=Assignment (=) | anchor=stmt-assign -->
+<section class="ref" id="stmt-assign">
+  <div class="ref__head">
+    <h3 class="ref__name">Assignment (implicit Let)</h3>
+    <p class="ref__sig"><i>target</i> = <i>expr</i> &nbsp;·&nbsp; Let <i>target</i> = <i>expr</i></p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Assigns a <b>value</b>. For objects use <code>Set</code> instead — with a
+  bare <code>=</code> VBA assigns the object's default property. The
+  <code>Let</code> keyword is optional and only makes the intent explicit.</p>
+  <table>
+    <tr><th>Target</th><th>Form</th></tr>
+    <tr><td>variable</td><td><code>x = expr</code></td></tr>
+    <tr><td>array element</td><td><code>a(i) = expr</code>, <code>a(i, j) = expr</code></td></tr>
+    <tr><td>object member</td><td><code>obj.Prop = expr</code></td></tr>
+    <tr><td>dictionary / collection key</td><td><code>d(key) = expr</code></td></tr>
+    <tr><td>nested dictionary</td><td><code>d(k1)(k2) = expr</code></td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim x As Long
+    x = 5
+    Let x = x + 1
+    Debug.Print x                 ' 6
+
+    Dim a(1 To 3) As Long
+    a(2) = 42
+    Debug.Print a(2)              ' 42
+
+    ' dictionary: `d(key) = value` STORES the value
+    Dim d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    d("name") = "Ada"
+    Debug.Print d("name")         ' Ada
+    Debug.Print d.Count           ' 1
+
+    ' nested dictionaries
+    Set d("inner") = CreateObject("Scripting.Dictionary")
+    d("inner")("id") = 7
+    Debug.Print d("inner")("id")  ' 7
+End Sub</code></pre>
+  <pre class="out">6
+42
+Ada
+1
+7</pre>
+  <div class="note note--warn">
+    <p><b>Common mistake:</b> <code>Set d(key) = obj</code> vs
+    <code>d(key) = value</code>. On a <code>Dictionary</code> both write to the
+    key, but only <code>Set</code> stores an <i>object</i>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_ident_stmt()</p>
+</section>
+
+<!-- meta: group=Statements | name=Set | anchor=stmt-set -->
+<section class="ref" id="stmt-set">
+  <div class="ref__head">
+    <h3 class="ref__name">Set</h3>
+    <p class="ref__sig">Set <i>target</i> = <i>object</i></p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Assigns an <b>object reference</b>. Two variables can point at the same
+  object, and a change through one is visible through the other.
+  <code>Set x = Nothing</code> releases the reference.</p>
+  <pre><code>Sub Demo()
+    Dim a As Object
+    Dim b As Object
+    Set a = CreateObject("Scripting.Dictionary")
+
+    Set b = a                     ' b points at the SAME dictionary
+    b.Add "k", "v"
+    Debug.Print a("k")            ' v — visible through a
+
+    ' resetting one does not affect the other
+    Set b = Nothing
+    Debug.Print a.Count           ' 1
+    Debug.Print b Is Nothing      ' True
+End Sub</code></pre>
+  <pre class="out">v
+1
+True</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_set_like()</p>
+</section>
+
+<!-- meta: group=Statements | name=ReDim | anchor=stmt-redim -->
+<section class="ref" id="stmt-redim">
+  <div class="ref__head">
+    <h3 class="ref__name">ReDim [Preserve]</h3>
+    <p class="ref__sig">ReDim [Preserve] <i>arr</i>(<i>bounds</i>)</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Sizes a dynamic array (<code>Dim a()</code>). Without <code>Preserve</code>
+  the old contents are <b>lost</b>. With <code>Preserve</code> the existing
+  values are kept — and for a 2D array <b>only the last dimension</b> may
+  change.</p>
+  <pre><code>Sub Demo()
+    Dim a() As Long
+    ReDim a(1 To 3)
+    a(1) = 10: a(2) = 20: a(3) = 30
+    Debug.Print UBound(a)         ' 3
+
+    ' grow, keeping the values
+    ReDim Preserve a(1 To 5)
+    Debug.Print UBound(a)         ' 5
+    Debug.Print a(1) &amp; "|" &amp; a(3)
+
+    ' shrink — only the surviving values are kept
+    ReDim Preserve a(1 To 2)
+    Debug.Print UBound(a)         ' 2
+    Debug.Print a(2)              ' 20
+End Sub</code></pre>
+  <pre class="out">3
+5
+10|30
+2
+20</pre>
+  <div class="note note--err">
+    <p><b>Error:</b> <code>ReDim Preserve</code> on a 2D array may change only
+    the <i>last</i> dimension — changing the first is a run-time error, exactly
+    as in Excel.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_redim()</p>
+</section>
+<!-- meta: group=Statements | name=Procedure (Sub/Function) | anchor=stmt-procedure -->
+<section class="ref" id="stmt-procedure">
+  <div class="ref__head">
+    <h3 class="ref__name">Sub / Function</h3>
+    <p class="ref__sig">[Public|Private] Sub <i>name</i>(<i>params</i>) … End Sub</p>
+    <p class="ref__sig">[Public|Private] Function <i>name</i>(<i>params</i>) As <i>type</i> … End Function</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>A <code>Sub</code> performs an action; a <code>Function</code> returns a
+  value through <b>its own name</b> (not <code>Return</code>). Parameters can be
+  <code>Optional</code> with a default, <code>ByVal</code>/<code>ByRef</code>, and
+  <code>ParamArray</code>.</p>
+  <pre><code>' a Function returns by assigning to its own name
+Function Square(n As Long) As Long
+    Square = n * n
+End Function
+
+' Optional parameter with a default
+Function Greet(name As String, Optional greeting As String = "Hello") As String
+    Greet = greeting &amp; ", " &amp; name
+End Function
+
+' ParamArray collects the rest of the arguments into an array
+Function SumAll(ParamArray nums() As Variant) As Double
+    Dim v As Variant
+    For Each v In nums
+        SumAll = SumAll + v
+    Next
+End Function
+
+' a Sub returns nothing
+Sub ShowIt(s As String)
+    Debug.Print "[ " &amp; s &amp; " ]"
+End Sub
+
+Sub Demo()
+    Debug.Print Square(7)
+    Debug.Print Greet("Ada")
+    Debug.Print Greet("Ada", "Hi")
+    Debug.Print SumAll(1, 2, 3, 4)
+    ShowIt "called"
+End Sub</code></pre>
+  <pre class="out">49
+Hello, Ada
+Hi, Ada
+10
+[ called ]</pre>
+  <div class="note note--warn">
+    <p><b><code>ByRef</code> limitation:</b> mutating an <i>element</i>
+    (<code>a(i) = x</code>) through a <code>ByRef</code> parameter works, but
+    assigning a <b>whole variable</b> (<code>a = newArray</code>) does not
+    propagate back. Return a new value instead. See <a href="#stmt-procedure">the note above</a>.</p>
+    limitations</a>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_procedure()</p>
+</section>
+
+<!-- meta: group=Statements | name=Call | anchor=stmt-call -->
+<section class="ref" id="stmt-call">
+  <div class="ref__head">
+    <h3 class="ref__name">Call</h3>
+    <p class="ref__sig">Call <i>name</i>(<i>args</i>) &nbsp;·&nbsp; <i>name</i> <i>args</i></p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Invokes a procedure. <code>Call</code> requires parentheses around the
+  arguments; without it, arguments are written bare and commas separate them.
+  Both forms are equivalent.</p>
+  <pre><code>Sub Target(a As Long, b As String)
+    Debug.Print a &amp; ":" &amp; b
+End Sub
+
+Sub Demo()
+    Call Target(1, "x")      ' with Call — parentheses required
+    Target 2, "y"            ' without Call — no parentheses
+End Sub</code></pre>
+  <pre class="out">1:x
+2:y</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_call_stmt()</p>
+</section>
+
+<!-- meta: group=Statements | name=Debug.Print | anchor=stmt-debug-print -->
+<section class="ref" id="stmt-debug-print">
+  <div class="ref__head">
+    <h3 class="ref__name">Debug.Print</h3>
+    <p class="ref__sig">Debug.Print <i>expr</i> [; <i>expr</i>] [, <i>expr</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Writes to the output stream (stdout here; the Immediate Window in Excel).
+  The separators differ:</p>
+  <table>
+    <tr><th>Separator</th><th>Effect</th></tr>
+    <tr><td><code>;</code></td><td><b>no</b> separator — values are glued together</td></tr>
+    <tr><td><code>,</code></td><td>a tab between values</td></tr>
+    <tr><td>trailing <code>;</code></td><td>no newline — the next <code>Print</code> continues the same line</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print "a"; "b"; "c"       ' glued
+    Debug.Print "n="; 42            ' n=42
+    Debug.Print "k" &amp; ":" &amp; "v"     ' explicit concatenation
+    Debug.Print 1; 2; 3             ' 123
+
+    Debug.Print "x";                ' trailing ; → no newline
+    Debug.Print "y"                 ' continues on the same line
+
+    Debug.Print                     ' empty line
+    Debug.Print "after"
+End Sub</code></pre>
+  <pre class="out">abc
+n=42
+k:v
+123
+xy
+
+after</pre>
+  <div class="note note--warn">
+    <p><b>Different from other languages:</b> <code>;</code> does <i>not</i>
+    insert a space. <code>Debug.Print "a";"b"</code> gives <code>ab</code>, not
+    <code>a b</code>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_debug_print()</p>
+</section>
+<!-- meta: group=Operators | name=Precedence and all operators | anchor=op-precedence -->
+<span class="alias" id="index-operators"></span><section id="op-precedence">
+  <h2>Operators</h2>
+  <p>VBA evaluates operators in <b>12 precedence levels</b> (1 = loosest). When two
+  operators share a level, they are evaluated <b>left to right</b>.</p>
+
+  <table>
+    <tr><th>Level</th><th>Operators</th><th>Category</th></tr>
+    <tr><td>1</td><td><code>Or</code></td><td>logical</td></tr>
+    <tr><td>2</td><td><code>Xor</code></td><td>logical</td></tr>
+    <tr><td>3</td><td><code>And</code></td><td>logical</td></tr>
+    <tr><td>4</td><td><code>=</code> <code>&lt;&gt;</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>Is</code> <code>Like</code></td><td>comparison</td></tr>
+    <tr><td>5</td><td><code>&amp;</code></td><td>concatenation</td></tr>
+    <tr><td>6</td><td><code>+</code> <code>-</code></td><td>additive</td></tr>
+    <tr><td>7</td><td><code>Mod</code></td><td>modulo</td></tr>
+    <tr><td>8</td><td><code>\</code></td><td>integer division</td></tr>
+    <tr><td>9</td><td><code>*</code> <code>/</code></td><td>multiplicative</td></tr>
+    <tr><td>10</td><td><code>^</code></td><td>exponent</td></tr>
+    <tr><td>11</td><td><code>-</code> (unary), <code>Not</code></td><td>unary</td></tr>
+  </table>
+
+  <div class="note note--warn">
+    <p><b>Read the numbers the right way:</b> 1 is the <i>loosest</i> binding and
+    11 the <i>tightest</i>. So <code>*</code> (9) binds tighter than
+    <code>\</code> (8), which binds tighter than <code>Mod</code> (7), which binds
+    tighter than <code>+</code> (6).</p>
+    <p>Consequences that surprise C and Python programmers:<br>
+    <code>10 \ 3 * 2</code> is <code>10 \ (3*2)</code> = <b>1</b>, not 6.<br>
+    <code>10 + 7 Mod 3</code> is <code>10 + (7 Mod 3)</code> = <b>11</b>.</p>
+  </div>
+
+  <h3>Arithmetic</h3>
+  <pre><code>Sub Demo()
+    Debug.Print 7 + 3
+    Debug.Print 7 - 3
+    Debug.Print 7 * 3
+    Debug.Print 7 / 2           ' true division → Double
+    Debug.Print 7 \ 2           ' integer division → truncates
+    Debug.Print 7 Mod 3         ' remainder
+    Debug.Print 2 ^ 10
+End Sub</code></pre>
+  <pre class="out">10
+4
+21
+3.5
+3
+1
+1024</pre>
+
+  <h3>Integer division and Mod: sign rules</h3>
+  <p><code>\</code> truncates <b>toward zero</b> (not floor), and <code>Mod</code>
+  keeps the sign of the <b>dividend</b> (like C, unlike Python). This differs
+  from Excel's <code>MOD()</code> worksheet function.</p>
+  <pre><code>Sub Demo()
+    Debug.Print -7 \ 2          ' -3, not -4 (truncates toward zero)
+    Debug.Print 7 \ -2          ' -3
+    Debug.Print -7 Mod 3        ' -1, not 2 (sign of the dividend)
+    Debug.Print 7 Mod -3        ' 1
+End Sub</code></pre>
+  <pre class="out">-3
+-3
+-1
+1</pre>
+
+  <h3>Concatenation (&amp;)</h3>
+  <p><code>&amp;</code> turns both sides into strings and joins them. Use it
+  instead of <code>+</code> when at least one side might be a number:
+  <code>+</code> adds numbers, <code>&amp;</code> always concatenates.</p>
+  <pre><code>Sub Demo()
+    Debug.Print "a" &amp; "b"
+    Debug.Print "n=" &amp; 42             ' number → string
+    Debug.Print 1 &amp; 2                 ' numbers → "12", NOT 3
+    Debug.Print "[" &amp; Empty &amp; "]"     ' Empty → ""
+    Debug.Print "x" &amp; vbNullString
+End Sub</code></pre>
+  <pre class="out">ab
+n=42
+12
+[]
+x</pre>
+
+  <h3>Comparison</h3>
+  <p>Comparisons return <code>Boolean</code> (which is <code>-1</code> for true).
+  Numbers compare numerically; strings compare <b>character by character</b>
+  under <code>Option Compare Binary</code> — case-sensitive, and uppercase sorts
+  before lowercase.</p>
+  <pre><code>Sub Demo()
+    Debug.Print 1 &lt; 2
+    Debug.Print 1 = 1
+    Debug.Print 1 &lt;&gt; 2
+    Debug.Print 2 &gt;= 2
+    Debug.Print "abc" = "abc"
+    Debug.Print "abc" &lt; "abd"         ' lexicographic
+    Debug.Print "a" &lt; "B"             ' binary: uppercase &lt; lowercase
+    Debug.Print CInt(True)            ' True is -1
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True
+True
+True
+False
+-1</pre>
+
+  <h3>Like (pattern matching)</h3>
+  <p>Wildcard comparison. <code>Option Compare Binary</code> is the default, so
+  <code>Like</code> is <b>case-sensitive</b>.</p>
+  <table>
+    <tr><th>Pattern</th><th>Matches</th></tr>
+    <tr><td><code>*</code></td><td>zero or more characters</td></tr>
+    <tr><td><code>?</code></td><td>exactly one character</td></tr>
+    <tr><td><code>#</code></td><td>exactly one <b>digit</b></td></tr>
+    <tr><td><code>[abc]</code></td><td>one of the listed characters</td></tr>
+    <tr><td><code>[a-z]</code></td><td>one character in the range</td></tr>
+    <tr><td><code>[!abc]</code></td><td>none of the listed characters</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print "hello" Like "he*"
+    Debug.Print "hello" Like "h?llo"
+    Debug.Print "abc123" Like "???###"
+    Debug.Print "abc12" Like "???###"      ' only 2 digits
+    Debug.Print "hello" Like "h[ae]llo"
+    Debug.Print "hello" Like "h[!a]llo"
+    Debug.Print "Hello" Like "h*"          ' binary → case-sensitive
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+False
+True
+True
+False</pre>
+
+  <h3>Is (object identity)</h3>
+  <p><code>Is</code> compares <b>object references</b>, not values. Two variables
+  point at the same object only if it is literally the same object.</p>
+  <pre><code>Sub Demo()
+    Dim a As Object
+    Dim b As Object
+    Set a = CreateObject("Scripting.Dictionary")
+    Set b = a                        ' same object
+    Debug.Print a Is b
+    Set b = Nothing
+    Debug.Print a Is b
+    Debug.Print b Is Nothing
+End Sub</code></pre>
+  <pre class="out">True
+False
+True</pre>
+
+  <h3>Logical and bitwise</h3>
+  <p><code>And</code>/<code>Or</code>/<code>Xor</code> work on <b>Booleans</b>
+  (as -1 / 0) and on <b>integers</b> (bit by bit). <code>Not</code> inverts.
+  There is <b>no</b> short-circuit evaluation — both sides always run.</p>
+  <pre><code>Sub Demo()
+    Debug.Print True And False
+    Debug.Print True Or False
+    Debug.Print True Xor True
+    Debug.Print Not True
+    ' on integers: bitwise
+    Debug.Print CStr(12 And 10)      ' 8
+    Debug.Print CStr(12 Or 10)       ' 14
+    Debug.Print CStr(12 Xor 10)      ' 6
+End Sub</code></pre>
+  <pre class="out">False
+True
+False
+False
+8
+14
+6</pre>
+
+  <h4><code>Not</code> on numbers is bitwise — the trap</h4>
+  <p><code>Not</code> is not the logical negation people expect from other
+  languages. On a number it inverts <b>every bit</b>, so <code>Not 10</code> is
+  <b>-11</b>, not <code>False</code>. It is only logical when the operand is
+  already a <code>Boolean</code>.</p>
+  <table>
+    <tr><th>Expression</th><th>Result</th><th>Why</th></tr>
+    <tr><td><code>Not True</code></td><td><code>False</code></td><td>Boolean → logical</td></tr>
+    <tr><td><code>Not False</code></td><td><code>True</code></td><td>Boolean → logical</td></tr>
+    <tr><td><code>Not 0</code></td><td><code>-1</code></td><td>number → bitwise (~0)</td></tr>
+    <tr><td><code>Not 10</code></td><td><code>-11</code></td><td>number → bitwise (~10)</td></tr>
+    <tr><td><code>Not -1</code></td><td><code>0</code></td><td>number → bitwise (~-1)</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    ' Boolean: logical
+    Debug.Print Not True
+    Debug.Print Not False
+    ' number: BITWISE — not what you'd expect
+    Debug.Print Not 10
+    Debug.Print Not 0
+    Debug.Print Not -1
+    ' the safe way to negate a condition: compare first
+    Dim n As Long
+    n = 10
+    Debug.Print Not (n = 0)
+End Sub</code></pre>
+  <pre class="out">False
+True
+-11
+-1
+0
+True</pre>
+
+  <div class="note note--warn">
+    <p><b>This bites real code.</b> <code>If Not flags Then</code> where
+    <code>flags</code> is a <code>Long</code> does not test "is it zero" — it
+    inverts every bit. Write <code>If Not (flags = 0) Then</code>, or
+    <code>If flags = 0 Then</code>.</p>
+  </div>
+
+  <h4>Chaining several operators</h4>
+  <p><code>Not</code> binds tighter than <code>And</code>, which binds tighter
+  than <code>Or</code>, which binds tighter than <code>Xor</code>. All of
+  <code>And</code>/<code>Or</code>/<code>Xor</code> are <b>left-associative</b>.</p>
+  <pre><code>Sub Demo()
+    ' Not applies to True only
+    Debug.Print Not True And False       ' (Not True) And False = False
+    ' And binds tighter than Or
+    Debug.Print True And False Or True   ' (True And False) Or True = True
+    ' Xor is left-associative
+    Debug.Print True Xor True Xor True   ' (True Xor True) Xor True = True
+    ' mixing: and-or with bits
+    Debug.Print (10 And 8) Or 1          ' 8 Or 1 = 9
+End Sub</code></pre>
+  <pre class="out">False
+True
+True
+9</pre>
+
+  <h3>Precedence in practice</h3>
+  <pre><code>Sub Demo()
+    ' comparison is looser than &amp; and arithmetic
+    Debug.Print (1 + 1 = 2)
+    ' &amp; is looser than + : concatenation happens LAST
+    Debug.Print "1+1=" &amp; 1 + 1
+    ' Mod binds tighter than +
+    Debug.Print 10 + 7 Mod 3
+    ' * binds tighter than \ → 10 \ (3*2) = 10 \ 6
+    Debug.Print 10 \ 3 * 2
+    ' parentheses change it
+    Debug.Print (10 \ 3) * 2
+End Sub</code></pre>
+  <pre class="out">True
+1+1=2
+11
+1
+6</pre>
+  <p class="ref__src">src/parser.rs &middot; peek_binop() &middot; src/interp.rs &middot; eval_binop()</p>
+</section>
+<!-- meta: group=Constants | name=Constants (vb*, xl*) | anchor=const-all -->
+<section id="const-all">
+<span class="alias" id="index-constants"></span>
+  <h2>Constants</h2>
+  <p>110 named constants are built in. They are ordinary <code>Variant</code>
+  values — you can print them, compare them and pass them, and you do not need
+  <code>Tools → References</code> for them.</p>
+
+  <h3>String constants</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Use</th></tr>
+    <tr><td><code>vbNullString</code></td><td><code>""</code></td><td>empty string, no allocation</td></tr>
+    <tr><td><code>vbNewLine</code></td><td><code>CR LF</code></td><td>line break (platform-specific in VBA; always CRLF here)</td></tr>
+    <tr><td><code>vbCrLf</code></td><td><code>CR LF</code></td><td>same as <code>vbNewLine</code></td></tr>
+    <tr><td><code>vbCr</code></td><td><code>CR</code></td><td>carriage return</td></tr>
+    <tr><td><code>vbLf</code></td><td><code>LF</code></td><td>line feed</td></tr>
+    <tr><td><code>vbTab</code></td><td><code>TAB</code></td><td>tab character</td></tr>
+    <tr><td><code>vbBack</code></td><td><code>Chr(8)</code></td><td>backspace</td></tr>
+    <tr><td><code>vbFormFeed</code></td><td><code>Chr(12)</code></td><td>form feed</td></tr>
+    <tr><td><code>vbVerticalTab</code></td><td><code>Chr(11)</code></td><td>vertical tab</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print Len(vbNullString)
+    Debug.Print Len(vbNewLine)
+    Debug.Print Len(vbCrLf)
+    Debug.Print "a" &amp; vbTab &amp; "b"
+    Debug.Print "line1" &amp; vbCrLf &amp; "line2"
+End Sub</code></pre>
+  <pre class="out">0
+2
+2
+a	b
+line1
+line2</pre>
+
+  <h3>MsgBox buttons and return values</h3>
+  <p>Two families with the <b>same numbers</b>: which buttons to show, and which
+  button the user pressed.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th></th></tr>
+    <tr><td><code>vbOKOnly</code></td><td>0</td><td>buttons: OK</td></tr>
+    <tr><td><code>vbOKCancel</code></td><td>1</td><td>buttons: OK / Cancel</td></tr>
+    <tr><td><code>vbAbortRetryIgnore</code></td><td>2</td><td>buttons: Abort / Retry / Ignore</td></tr>
+    <tr><td><code>vbYesNoCancel</code></td><td>3</td><td>buttons: Yes / No / Cancel</td></tr>
+    <tr><td><code>vbYesNo</code></td><td>4</td><td>buttons: Yes / No</td></tr>
+    <tr><td><code>vbRetryCancel</code></td><td>5</td><td>buttons: Retry / Cancel</td></tr>
+    <tr><td><code>vbOK</code></td><td>1</td><td>result: OK was pressed</td></tr>
+    <tr><td><code>vbCancel</code></td><td>2</td><td>result: Cancel</td></tr>
+    <tr><td><code>vbAbort</code></td><td>3</td><td>result: Abort</td></tr>
+    <tr><td><code>vbRetry</code></td><td>4</td><td>result: Retry</td></tr>
+    <tr><td><code>vbIgnore</code></td><td>5</td><td>result: Ignore</td></tr>
+    <tr><td><code>vbYes</code></td><td>6</td><td>result: Yes</td></tr>
+    <tr><td><code>vbNo</code></td><td>7</td><td>result: No</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print vbOKOnly
+    Debug.Print vbYesNo
+    Debug.Print vbYes
+    Debug.Print vbNo
+    ' the icon constants OR into the buttons argument
+    Debug.Print vbYesNo + vbQuestion
+    Debug.Print vbOKOnly + vbCritical
+End Sub</code></pre>
+  <pre class="out">0
+4
+6
+7
+36
+16</pre>
+  <div class="note">
+    <p><code>MsgBox(...)</code> in a headless run does not block: it logs
+    <code>[MsgBox] &lt;text&gt;</code> to the output and returns <code>vbOK</code>
+    (1). See the <a href="#index-functions">MsgBox</a> reference.</p>
+  </div>
+
+  <h3>VarType codes (vb* type constants)</h3>
+  <p>These are the values <code>VarType(x)</code> returns. <code>vbArray</code>
+  is a <b>flag</b> added to the element type for arrays.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Type</th></tr>
+    <tr><td><code>vbEmpty</code></td><td>0</td><td>Empty (uninitialised)</td></tr>
+    <tr><td><code>vbNull</code></td><td>1</td><td>Null</td></tr>
+    <tr><td><code>vbInteger</code></td><td>2</td><td>Integer</td></tr>
+    <tr><td><code>vbLong</code></td><td>3</td><td>Long</td></tr>
+    <tr><td><code>vbSingle</code></td><td>4</td><td>Single</td></tr>
+    <tr><td><code>vbDouble</code></td><td>5</td><td>Double</td></tr>
+    <tr><td><code>vbCurrency</code></td><td>6</td><td>Currency</td></tr>
+    <tr><td><code>vbDate</code></td><td>7</td><td>Date</td></tr>
+    <tr><td><code>vbString</code></td><td>8</td><td>String</td></tr>
+    <tr><td><code>vbObject</code></td><td>9</td><td>Object</td></tr>
+    <tr><td><code>vbError</code></td><td>10</td><td>Error</td></tr>
+    <tr><td><code>vbBoolean</code></td><td>11</td><td>Boolean</td></tr>
+    <tr><td><code>vbVariant</code></td><td>12</td><td>Variant</td></tr>
+    <tr><td><code>vbDataObject</code></td><td>13</td><td>data access object</td></tr>
+    <tr><td><code>vbDecimal</code></td><td>14</td><td>Decimal</td></tr>
+    <tr><td><code>vbByte</code></td><td>17</td><td>Byte</td></tr>
+    <tr><td><code>vbArray</code></td><td>8192</td><td><b>flag</b>, added to the element type</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print CStr(VarType(Empty))
+    Debug.Print CStr(VarType(42))
+    Debug.Print CStr(VarType("abc"))
+    Debug.Print CStr(VarType(True))
+    Debug.Print CStr(VarType(1.5))
+    ' an array of Variants is vbArray + vbVariant (8192 + 12)
+    Debug.Print CStr(VarType(Array(1, 2)))
+    Debug.Print vbLong
+    Debug.Print vbArray
+End Sub</code></pre>
+  <pre class="out">0
+3
+8
+11
+5
+8204
+3
+8192</pre>
+
+  <h3>Compare-mode constants</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Meaning</th></tr>
+    <tr><td><code>vbBinaryCompare</code></td><td>0</td><td>case-sensitive (the default)</td></tr>
+    <tr><td><code>vbTextCompare</code></td><td>1</td><td>case-insensitive</td></tr>
+    <tr><td><code>vbDatabaseCompare</code></td><td>2</td><td>database collation (accepted, treated as binary)</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print InStr("Hello", "L")
+    Debug.Print InStr(1, "Hello", "L", vbTextCompare)
+    Debug.Print StrComp("a", "B")
+    Debug.Print StrComp("a", "B", vbTextCompare)
+End Sub</code></pre>
+  <pre class="out">0
+3
+1
+-1</pre>
+
+  <h3>Colors (vb* color constants)</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Color</th></tr>
+    <tr><td><code>vbBlack</code></td><td>0</td><td>black</td></tr>
+    <tr><td><code>vbRed</code></td><td>255</td><td>red</td></tr>
+    <tr><td><code>vbGreen</code></td><td>65280</td><td>green</td></tr>
+    <tr><td><code>vbYellow</code></td><td>65535</td><td>yellow</td></tr>
+    <tr><td><code>vbBlue</code></td><td>16711680</td><td>blue</td></tr>
+    <tr><td><code>vbWhite</code></td><td>16777215</td><td>white</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print vbBlack
+    Debug.Print vbRed
+    Debug.Print vbGreen
+    Debug.Print vbBlue
+    Debug.Print vbWhite
+End Sub</code></pre>
+  <pre class="out">0
+255
+65280
+16711680
+16777215</pre>
+
+  <h3>Error constant</h3>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Use</th></tr>
+    <tr><td><code>vbObjectError</code></td><td>-2147221504</td><td>base for user-defined errors: <code>vbObjectError + 100</code></td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print vbObjectError
+    Debug.Print vbObjectError + 100
+End Sub</code></pre>
+  <pre class="out">-2147221504
+-2147221404</pre>
+
+  <h3>Excel constants (xl*)</h3>
+  <p>The <code>xl*</code> enumerations Excel code uses most often. They are plain
+  numbers here, so code that passes them compiles and runs without the Excel
+  object library.</p>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Used by</th></tr>
+    <tr><td><code>xlByRows</code></td><td>1</td><td><code>.Sort</code> orientation</td></tr>
+    <tr><td><code>xlByColumns</code></td><td>2</td><td><code>.Sort</code> orientation</td></tr>
+    <tr><td><code>xlNext</code></td><td>1</td><td><code>.Find(SearchDirection:=)</code></td></tr>
+    <tr><td><code>xlPrevious</code></td><td>2</td><td><code>.Find</code> search direction</td></tr>
+    <tr><td><code>xlWhole</code></td><td>1</td><td><code>.Find(LookAt:=)</code> whole cell</td></tr>
+    <tr><td><code>xlPart</code></td><td>2</td><td><code>.Find(LookAt:=)</code> part of cell</td></tr>
+    <tr><td><code>xlFormulas</code></td><td>-4123</td><td><code>.SpecialCells</code>, <code>.Find</code></td></tr>
+    <tr><td><code>xlValues</code></td><td>-4163</td><td><code>.SpecialCells</code>, <code>.Find</code></td></tr>
+    <tr><td><code>xlUp</code></td><td>-4162</td><td><code>End(xlUp)</code> — last used row</td></tr>
+    <tr><td><code>xlDown</code></td><td>-4121</td><td><code>End(xlDown)</code></td></tr>
+    <tr><td><code>xlToLeft</code></td><td>-4159</td><td><code>End(xlToLeft)</code></td></tr>
+    <tr><td><code>xlToRight</code></td><td>-4161</td><td><code>End(xlToRight)</code></td></tr>
+    <tr><td><code>xlAscending</code></td><td>1</td><td><code>.Sort(Order1:=)</code></td></tr>
+    <tr><td><code>xlDescending</code></td><td>2</td><td><code>.Sort(Order1:=)</code></td></tr>
+    <tr><td><code>xlContinuous</code></td><td>1</td><td><code>.Borders.LineStyle</code></td></tr>
+    <tr><td><code>xlNone</code></td><td>-4142</td><td>no border / no fill</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print xlByRows
+    Debug.Print xlByColumns
+    Debug.Print xlUp
+    Debug.Print xlToRight
+    Debug.Print xlWhole
+    Debug.Print xlValues
+End Sub</code></pre>
+  <pre class="out">1
+2
+-4162
+-4161
+1
+-4163</pre>
+  <div class="note">
+    <p><b>Why <code>xlUp</code> is negative:</b> most <code>xl*</code> enumerations
+    were assigned negative numbers by Microsoft to keep them out of the range used
+    by user-defined constants. They are just numbers — the sign does not matter
+    when you pass them along.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; lookup_constant()</p>
+</section>
+<!-- meta: group=Functions | name=CDbl CLng CSng CBool CByte | anchor=fn-conversions -->
+<section class="ref" id="fn-conversions">
+  <div class="ref__head">
+    <h3 class="ref__name">CDbl · CLng · CSng · CBool · CByte</h3>
+    <p class="ref__sig">C<i>type</i>(expr)</p>
+    <span class="badge badge--ret">numeric / boolean</span>
+    <span class="badge badge--warn">banker's rounding</span>
+  </div>
+  <p>Numeric conversions. <code>CLng</code>, <code>CInt</code> and <code>CByte</code>
+  <b>round</b> to the nearest value (banker's rounding at exactly .5); they do
+  <b>not</b> truncate. Use <code>Int</code>/<code>Fix</code> for truncation.</p>
+  <table>
+    <tr><th>Function</th><th>Returns</th><th>Range</th></tr>
+    <tr><td><code>CDbl</code></td><td>Double (64-bit float)</td><td>±1.7e308</td></tr>
+    <tr><td><code>CSng</code></td><td>Single (32-bit float)</td><td>±3.4e38</td></tr>
+    <tr><td><code>CLng</code></td><td>Long (32-bit int)</td><td>-2 147 483 648 … 2 147 483 647</td></tr>
+    <tr><td><code>CInt</code></td><td>Integer (16-bit int)</td><td>-32 768 … 32 767</td></tr>
+    <tr><td><code>CByte</code></td><td>Byte</td><td>0 … 255</td></tr>
+    <tr><td><code>CBool</code></td><td>Boolean</td><td><code>True</code> if non-zero</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print CDbl(42)
+    Debug.Print CLng(3.7)          ' rounds, not truncates
+    Debug.Print CLng(-3.7)         ' -4
+    Debug.Print CLng(2.5)          ' 2  (banker's: nearest EVEN)
+    Debug.Print CLng(3.5)          ' 4
+    Debug.Print CSng(1.5)
+    Debug.Print CBool(0)           ' False
+    Debug.Print CBool(5)           ' True
+    Debug.Print CByte(200)
+End Sub</code></pre>
+  <pre class="out">42
+4
+-4
+2
+4
+1.5
+False
+True
+200</pre>
+  <div class="note note--err">
+    <p><b>Overflow is a run-time error</b>, not a wrap-around:
+    <code>CByte(256)</code> and <code>CInt(40000)</code> raise an error.
+    The <code>L4</code> lint rule catches the literal case before you run.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_cdbl(), bi_clng(), bi_csng(), bi_cbool(), bi_cbyte()</p>
+</section>
+
+<!-- meta: group=Functions | name=Int | anchor=fn-int -->
+<section class="ref" id="fn-int">
+  <div class="ref__head">
+    <h3 class="ref__name">Int</h3>
+    <p class="ref__sig">Int(number)</p>
+    <span class="badge badge--ret">same type as the argument</span>
+  </div>
+  <p>Rounds <b>down</b> to the nearest integer — towards <b>minus infinity</b>.
+  For negative numbers that is <i>away</i> from zero. Compare with
+  <a href="#fn-fix">Fix</a>, which truncates towards zero.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Int(3.7)           ' 3
+    Debug.Print Int(3.2)           ' 3
+    Debug.Print Int(-3.7)          ' -4  (towards -infinity)
+    Debug.Print Int(-3.2)          ' -4
+    Debug.Print Int(3)             ' 3
+    Debug.Print Fix(-3.7)          ' -3  (Fix truncates towards zero)
+End Sub</code></pre>
+  <pre class="out">3
+3
+-4
+-4
+3
+-3</pre>
+  <div class="note">
+    <p>Negative numbers are where <code>Int</code> and <code>Fix</code> differ:
+    <code>Int(-3.7)</code> is <code>-4</code>, <code>Fix(-3.7)</code> is
+    <code>-3</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_int()</p>
+</section>
+
+<!-- meta: group=Functions | name=Fix | anchor=fn-fix -->
+<section class="ref" id="fn-fix">
+  <div class="ref__head">
+    <h3 class="ref__name">Fix</h3>
+    <p class="ref__sig">Fix(number)</p>
+    <span class="badge badge--ret">same type as the argument</span>
+  </div>
+  <p>Truncates towards <b>zero</b> — drops the fractional part. Identical to
+  <code>Int</code> for positive numbers; different for negative ones.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Fix(3.7)           ' 3
+    Debug.Print Fix(-3.7)          ' -3  (towards zero)
+    Debug.Print Fix(0.9)           ' 0
+    Debug.Print Fix(-0.9)          ' 0
+End Sub</code></pre>
+  <pre class="out">3
+-3
+0
+0</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_fix()</p>
+</section>
+
+<!-- meta: group=Functions | name=Round | anchor=fn-round -->
+<section class="ref" id="fn-round">
+  <div class="ref__head">
+    <h3 class="ref__name">Round</h3>
+    <p class="ref__sig">Round(number [, digits])</p>
+    <span class="badge badge--ret">Double</span>
+    <span class="badge badge--warn">banker's rounding</span>
+  </div>
+  <p>Rounds to <i>digits</i> decimal places (default 0) using <b>banker's
+  rounding</b>: at exactly .5 it rounds to the nearest <b>even</b> number. This
+  is the VBA default and it differs from
+  <code>WorksheetFunction.Round</code>, which rounds half away from zero.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Round(2.5)         ' 2  (nearest EVEN)
+    Debug.Print Round(3.5)         ' 4  (nearest EVEN)
+    Debug.Print Round(2.4)         ' 2
+    Debug.Print Round(2.6)         ' 3
+    Debug.Print Round(1.234, 2)    ' 1.23
+    Debug.Print Round(-2.5)        ' -2
+End Sub</code></pre>
+  <pre class="out">2
+4
+2
+3
+1.23
+-2</pre>
+  <div class="note note--warn">
+    <p><b>Why "banker's"?</b> Rounding every .5 upward biases the sum of many
+    values upward. Rounding to the nearest even number keeps the bias at zero
+    over a large sample — that is why accounting software uses it.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_round()</p>
+</section>
+
+<!-- meta: group=Functions | name=Sgn | anchor=fn-sgn -->
+<section class="ref" id="fn-sgn">
+  <div class="ref__head">
+    <h3 class="ref__name">Sgn</h3>
+    <p class="ref__sig">Sgn(number)</p>
+    <span class="badge badge--ret">Integer</span>
+  </div>
+  <p>Sign of a number: <code>-1</code>, <code>0</code> or <code>1</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Sgn(-5)
+    Debug.Print Sgn(0)
+    Debug.Print Sgn(5)
+    Debug.Print Sgn(-0.001)
+End Sub</code></pre>
+  <pre class="out">-1
+0
+1
+-1</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_sgn()</p>
+</section>
+
+<!-- meta: group=Functions | name=Sqr | anchor=fn-sqr -->
+<section class="ref" id="fn-sqr">
+  <div class="ref__head">
+    <h3 class="ref__name">Sqr</h3>
+    <p class="ref__sig">Sqr(number)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>Square root. A <b>negative</b> argument is a run-time error (error 5,
+  invalid procedure call), not <code>NaN</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Sqr(16)
+    Debug.Print Sqr(9)
+    Debug.Print Sqr(0)
+    Debug.Print Sqr(2)
+End Sub</code></pre>
+  <pre class="out">4
+3
+0
+1.4142135623730951</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_sqr()</p>
+</section>
+
+<!-- meta: group=Functions | name=Exp and Log | anchor=fn-exp-log -->
+<section class="ref" id="fn-exp-log">
+  <div class="ref__head">
+    <h3 class="ref__name">Exp · Log</h3>
+    <p class="ref__sig">Exp(number) &nbsp;·&nbsp; Log(number)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p><code>Exp</code> is <i>e</i> to the given power. <code>Log</code> is the
+  <b>natural</b> logarithm (base <i>e</i>) — <b>not</b> base 10.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Exp(0)
+    Debug.Print Exp(1)
+    Debug.Print Log(1)
+    Debug.Print Log(Exp(1))
+    ' log base 10 via the change-of-base rule.
+    ' NOTE: floating point, so round the result before comparing.
+    Debug.Print Log(1000) / Log(10)
+    Debug.Print Round(Log(1000) / Log(10), 10)
+End Sub</code></pre>
+  <pre class="out">1
+2.718281828459045
+0
+1
+2.9999999999999996
+3</pre>
+  <div class="note note--warn">
+    <p><b>Common mistake:</b> writing <code>Log(100)</code> expecting 2. In VBA
+    that is 4.605… — the natural log. Use <code>Log(x)/Log(10)</code>.</p>
+    <p><b>Floating point:</b> the change-of-base result is
+    <code>2.9999999999999996</code>, not <code>3</code>. Never compare it with
+    <code>=</code>; round first.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_exp(), bi_log()</p>
+</section>
+
+<!-- meta: group=Functions | name=Sin Cos Tan Atn | anchor=fn-trig -->
+<section class="ref" id="fn-trig">
+  <div class="ref__head">
+    <h3 class="ref__name">Sin · Cos · Tan · Atn</h3>
+    <p class="ref__sig">Sin(r) · Cos(r) · Tan(r) · Atn(x)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>Trigonometry in <b>radians</b>, not degrees. There is no
+  <code>Asin</code>/<code>Acos</code> — derive them from <code>Atn</code>. π is
+  not built in; compute it as <code>4 * Atn(1)</code>.</p>
+  <pre><code>Sub Demo()
+    Const PI As Double = 3.14159265358979
+    Debug.Print Sin(0)
+    Debug.Print Cos(0)
+    Debug.Print Sin(PI / 2)
+    Debug.Print Tan(0)
+    Debug.Print Atn(1) * 4                ' PI
+    ' asin(x) = Atn(x / Sqr(1 - x*x))  — for x = 0.5 this is PI/6
+    Debug.Print Atn(0.5 / Sqr(1 - 0.25))
+End Sub</code></pre>
+  <pre class="out">0
+1
+1
+0
+3.141592653589793
+0.5235987755982989</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_sin(), bi_cos(), bi_tan(), bi_atn()</p>
+</section>
+
+<!-- meta: group=Functions | name=Val | anchor=fn-val -->
+<section class="ref" id="fn-val">
+  <div class="ref__head">
+    <h3 class="ref__name">Val</h3>
+    <p class="ref__sig">Val(string)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>Reads a number from the <b>start</b> of a string and stops at the first
+  character that cannot be part of a number. Leading spaces are skipped; leading
+  non-numeric characters (including <code>$</code>) give <code>0</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Val("42")
+    Debug.Print Val(" 12.5abc")     ' stops at "a"
+    Debug.Print Val("-7")
+    Debug.Print Val("abc")
+    Debug.Print Val("$99")          ' not locale-aware: 0
+    ' the common real-world pattern: pull the digits out of an id
+    Debug.Print Val(Mid("ID-42", 4))
+End Sub</code></pre>
+  <pre class="out">42
+12.5
+-7
+0
+0
+42</pre>
+  <div class="note">
+    <p><code>Val</code> is deliberately simple: no thousands separators, no
+    currency symbols. For locale-aware parsing use <code>CDbl</code> on a cleaned
+    string.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_val()</p>
+<div class="alias-group"><span class="alias" id="fn-cbool"></span><span class="alias" id="fn-cdbl"></span><span class="alias" id="fn-cos"></span><span class="alias" id="fn-log"></span><span class="alias" id="fn-csng"></span><span class="alias" id="fn-tan"></span><span class="alias" id="fn-clng"></span><span class="alias" id="fn-atn"></span><span class="alias" id="fn-cbyte"></span><span class="alias" id="fn-exp"></span><span class="alias" id="fn-sin"></span></div>
+</section>
+<!-- meta: group=Functions | name=Rnd and Randomize | anchor=fn-rnd -->
+<section class="ref" id="fn-rnd">
+  <div class="ref__head">
+    <h3 class="ref__name">Rnd · Randomize</h3>
+    <p class="ref__sig">Rnd([number]) &nbsp;·&nbsp; Randomize([number])</p>
+    <span class="badge badge--ret">Single</span>
+    <span class="badge badge--warn">stateful</span>
+  </div>
+  <p><code>Rnd</code> returns a random <code>Single</code> in <code>[0, 1)</code>.
+  The argument selects the behaviour:</p>
+  <table>
+    <tr><th>Argument</th><th>Behaviour</th></tr>
+    <tr><td><code>Rnd</code> / <code>Rnd(1)</code></td><td>next number in the sequence</td></tr>
+    <tr><td><code>Rnd(0)</code></td><td>repeats the <b>previous</b> number</td></tr>
+    <tr><td><code>Rnd(&lt; 0)</code></td><td>same number every time (fixed seed)</td></tr>
+  </table>
+  <p><code>Randomize</code> reseeds the generator — call it once at the start
+  when you do not want a repeatable sequence.</p>
+  <pre><code>Sub Demo()
+    ' Rnd(&lt;0) — fixed seed, so the same number every time
+    Debug.Print (Rnd(-1) = Rnd(-1))
+    ' Rnd(0) repeats the previous value
+    Dim a As Double
+    a = Rnd
+    Debug.Print (Rnd(0) = a)
+    ' Randomize(n) makes the sequence reproducible
+    Randomize 42
+    Dim x As Double
+    x = Rnd
+    Randomize 42
+    Debug.Print (Rnd = x)
+    ' the value is always inside [0, 1)
+    Dim i As Long
+    Dim v As Double
+    Dim ok As Boolean
+    ok = True
+    For i = 1 To 200
+        v = Rnd
+        If v &lt; 0 Or v &gt;= 1 Then ok = False
+    Next
+    Debug.Print ok
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True</pre>
+  <div class="note note--warn">
+    <p><b>Calls without parentheses work too:</b> <code>x = Rnd</code> is the same
+    as <code>x = Rnd()</code>. This matters because VBA code written by hand
+    usually omits them.</p>
+  </div>
+  <div class="note note--warn">
+    <p><b>Not cryptographically secure.</b> Use <code>Rnd</code> for tests and
+    dice, never for passwords or tokens.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_rnd(), bi_randomize()</p>
+</section>
+
+<!-- meta: group=Functions | name=Beep and DoEvents | anchor=fn-beep -->
+<section class="ref" id="fn-beep">
+  <div class="ref__head">
+    <h3 class="ref__name">Beep · DoEvents</h3>
+    <p class="ref__sig">Beep &nbsp;·&nbsp; DoEvents</p>
+    <span class="badge badge--ret">no-op</span>
+    <span class="badge badge--warn">no return value</span>
+  </div>
+  <p>Both exist for real-world code that calls them; neither does anything
+  visible here. <code>Beep</code> would sound a tone, <code>DoEvents</code> would
+  let the UI repaint — there is no UI in a headless run.</p>
+  <pre><code>Sub Demo()
+    Beep
+    DoEvents
+    Debug.Print "both are safe to call"
+End Sub</code></pre>
+  <pre class="out">both are safe to call</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_beep(), bi_doevents()</p>
+<div class="alias-group"><span class="alias" id="fn-randomize"></span><span class="alias" id="fn-doevents"></span></div>
+</section>
+<!-- meta: group=Functions | name=Abs | anchor=fn-abs -->
+<section class="ref" id="fn-abs">
+  <div class="ref__head">
+    <h3 class="ref__name">Abs</h3>
+    <p class="ref__sig">Abs(number)</p>
+    <span class="badge badge--ret">returns a number</span>
+  </div>
+  <p>Absolute value. Like every arithmetic builtin, a non-numeric argument is a
+  run-time error — <code>Abs(Null)</code> is <b>not</b> silently <code>Null</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Abs(-5)          ' 5
+    Debug.Print Abs(5)           ' 5
+    Debug.Print Abs(-5.5)        ' 5.5
+    Debug.Print Abs(0)           ' 0
+    Debug.Print Abs(-0.001)      ' .001
+End Sub</code></pre>
+  <pre class="out">5
+5
+5.5
+0
+0.001</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_abs()</p>
+</section>
+
+<!-- meta: group=Functions | name=Mid | anchor=fn-mid -->
+<section class="ref" id="fn-mid">
+  <div class="ref__head">
+    <h3 class="ref__name">Mid</h3>
+    <p class="ref__sig">Mid(string, start [, length])</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Substring, <b>1-based</b> (unlike most languages). Without <i>length</i> it
+  returns everything from <i>start</i> to the end. If <i>start</i> is past the
+  end, the result is an empty string. <code>Mid$</code> is the same function
+  with a <code>$</code> type-declaration suffix.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Mid("Hello", 2, 3)     ' ell
+    Debug.Print Mid("Hello", 2)        ' ello   (no length)
+    Debug.Print Mid$("Hello", 1, 1)    ' H      ($ suffix)
+    Debug.Print "[" &amp; Mid("Hello", 9) &amp; "]"   ' []   (past the end)
+    Debug.Print Mid("Hello", 3)        ' llo
+End Sub</code></pre>
+  <pre class="out">ell
+ello
+H
+[]
+llo</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_mid()</p>
+</section>
+
+<!-- meta: group=Functions | name=InStr | anchor=fn-instr -->
+<section class="ref" id="fn-instr">
+  <div class="ref__head">
+    <h3 class="ref__name">InStr</h3>
+    <p class="ref__sig">InStr([start,] haystack, needle [, compare])</p>
+    <span class="badge badge--ret">Long</span>
+  </div>
+  <p>Position of the first occurrence of <i>needle</i>, <b>1-based</b>, or
+  <code>0</code> when not found. <i>start</i> is a 1-based offset to search
+  from. The 4th argument selects the comparison: <code>vbBinaryCompare</code>
+  (0, case-sensitive — the default) or <code>vbTextCompare</code> (1,
+  case-insensitive).</p>
+  <pre><code>Sub Demo()
+    Debug.Print InStr("Hello", "l")                    ' 3
+    Debug.Print InStr("Hello", "z")                    ' 0  (not found)
+    Debug.Print InStr(4, "Hello", "l")                 ' 4  (start at 4)
+    Debug.Print InStr(1, "Hello", "L")                 ' 0  (binary: no match)
+    Debug.Print InStr(1, "Hello", "L", vbTextCompare)  ' 3  (case-insensitive)
+    Debug.Print InStr(1, "Hello", "L", vbBinaryCompare) ' 0
+End Sub</code></pre>
+  <pre class="out">3
+0
+4
+0
+3
+0</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_instr()</p>
+</section>
+
+<!-- meta: group=Functions | name=CInt | anchor=fn-cint -->
+<section class="ref" id="fn-cint">
+  <div class="ref__head">
+    <h3 class="ref__name">CInt</h3>
+    <p class="ref__sig">CInt(expr)</p>
+    <span class="badge badge--ret">Integer</span>
+    <span class="badge badge--warn">banker's rounding</span>
+  </div>
+  <p>Converts to a 16-bit <code>Integer</code>. <b>Rounds to the nearest even
+  number</b> at exactly .5 (banker's rounding), which is what Excel does — a
+  classic source of "why is my number off by one" bugs. Compare with
+  <code>Int</code> (floors) and <code>Fix</code> (truncates toward zero).</p>
+  <pre><code>Sub Demo()
+    Debug.Print CInt(2.4)    ' 2
+    Debug.Print CInt(2.5)    ' 2   (nearest EVEN)
+    Debug.Print CInt(3.5)    ' 4   (nearest EVEN)
+    Debug.Print CInt(-2.5)   ' -2
+    Debug.Print Int(2.9)     ' 2
+    Debug.Print Int(-2.9)    ' -3  (Int floors)
+    Debug.Print Fix(-2.9)    ' -2  (Fix truncates)
+End Sub</code></pre>
+  <pre class="out">2
+2
+4
+-2
+2
+-3
+-2</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_cint()</p>
+</section>
+
+<!-- meta: group=Functions | name=Format | anchor=fn-format -->
+<section class="ref" id="fn-format">
+  <div class="ref__head">
+    <h3 class="ref__name">Format</h3>
+    <p class="ref__sig">Format(expr, format)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Number formatting with the classic VBA format strings: <code>0</code> and
+  <code>#</code> digit placeholders, <code>.</code> and <code>,</code>
+  separators, <code>%</code>. Date tokens (<code>yyyy</code> <code>mm</code>
+  <code>dd</code> <code>hh</code> <code>nn</code> <code>ss</code>) are covered
+  on the <a href="#fn-format">date formatting</a> page.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Format(3.14159, "0.00")     ' 3.14
+    Debug.Print Format(1234567, "#,##0")    ' 1,234,567
+    Debug.Print Format(0.42, "0.0%")        ' 42.0%
+    Debug.Print Format(1234.5, "#,##0.00")  ' 1,234.50
+    Debug.Print Format(7, "000")            ' 007
+End Sub</code></pre>
+  <pre class="out">3.14
+1,234,567
+42.0%
+1,234.50
+007</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_format()</p>
+</section>
+<!-- meta: group=Functions | name=Len Left Right Mid | anchor=fn-len -->
+<section class="ref" id="fn-len">
+  <div class="ref__head">
+    <h3 class="ref__name">Len · Left · Right · Mid</h3>
+    <p class="ref__sig">Len(s) · Left(s, n) · Right(s, n) · Mid(s, start [, n])</p>
+    <span class="badge badge--ret">Long / String</span>
+  </div>
+  <p>Length and substrings. Everything is <b>1-based</b>: the first character is
+  at position 1, not 0. Asking for more characters than exist returns the whole
+  string — <b>no error</b>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Len("hello")           ' 5
+    Debug.Print Len("")                ' 0
+    Debug.Print "[" &amp; Left("hello", 2) &amp; "]"
+    Debug.Print "[" &amp; Right("hello", 3) &amp; "]"
+    Debug.Print "[" &amp; Left("abc", 0) &amp; "]"    ' empty
+    Debug.Print "[" &amp; Left("abc", 10) &amp; "]"   ' the whole string
+    Debug.Print "[" &amp; Mid("hello", 2, 3) &amp; "]"
+    Debug.Print "[" &amp; Mid("hello", 3) &amp; "]"    ' to the end
+End Sub</code></pre>
+  <pre class="out">5
+0
+[he]
+[llo]
+[]
+[abc]
+[ell]
+[llo]</pre>
+  <div class="note">
+    <p><code>Len</code> on a <b>number</b> is a compile error in Excel
+    (the <code>L11</code> lint rule catches it). Convert first:
+    <code>Len(CStr(42))</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_len(), bi_left(), bi_right(), bi_mid()</p>
+</section>
+
+<!-- meta: group=Functions | name=Trim LTrim RTrim | anchor=fn-trim -->
+<section class="ref" id="fn-trim">
+  <div class="ref__head">
+    <h3 class="ref__name">Trim · LTrim · RTrim</h3>
+    <p class="ref__sig">Trim(s) · LTrim(s) · RTrim(s)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Removes <b>spaces</b> (not tabs or newlines) from both ends, the left end or
+  the right end.</p>
+  <pre><code>Sub Demo()
+    Debug.Print "[" &amp; Trim("  x  ") &amp; "]"
+    Debug.Print "[" &amp; LTrim("  x  ") &amp; "]"
+    Debug.Print "[" &amp; RTrim("  x  ") &amp; "]"
+    Debug.Print "[" &amp; Trim("") &amp; "]"
+End Sub</code></pre>
+  <pre class="out">[x]
+[x  ]
+[  x]
+[]</pre>
+  <div class="note note--warn">
+    <p><b>Trim only removes spaces (Chr 32)</b> — not tabs, not <code>vbTab</code>.
+    To strip both, chain them: <code>Trim(Replace(s, vbTab, " "))</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_trim(), bi_ltrim(), bi_rtrim()</p>
+</section>
+
+<!-- meta: group=Functions | name=UCase LCase | anchor=fn-case -->
+<section class="ref" id="fn-case">
+  <div class="ref__head">
+    <h3 class="ref__name">UCase · LCase</h3>
+    <p class="ref__sig">UCase(s) · LCase(s)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Upper- and lower-case conversion. Non-letters are unchanged.</p>
+  <pre><code>Sub Demo()
+    Debug.Print UCase("Hello")
+    Debug.Print LCase("Hello")
+    Debug.Print UCase("abc123-xyz")
+    Debug.Print LCase("ABC123-XYZ")
+End Sub</code></pre>
+  <pre class="out">HELLO
+hello
+ABC123-XYZ
+abc123-xyz</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_ucase(), bi_lcase()</p>
+</section>
+
+<!-- meta: group=Functions | name=Chr and Asc | anchor=fn-chr -->
+<section class="ref" id="fn-chr">
+  <div class="ref__head">
+    <h3 class="ref__name">Chr · Asc</h3>
+    <p class="ref__sig">Chr(code) · Asc(s)</p>
+    <span class="badge badge--ret">String / Integer</span>
+  </div>
+  <p><code>Chr</code> turns a character code into a one-character string;
+  <code>Asc</code> returns the code of the <b>first</b> character. <code>Chr</code>
+  is how you build control characters — <code>Chr(9)</code> is a tab,
+  <code>Chr(13)</code> a carriage return. <code>ChrW</code> handles Unicode
+  code points above 255.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Chr(65)                ' A
+    Debug.Print Asc("A")               ' 65
+    Debug.Print Asc("abc")             ' 97 (first char only)
+    Debug.Print Asc(Chr(9))            ' 9 — round trip
+    Debug.Print "[" &amp; Chr(9) &amp; "]"
+    Debug.Print "[" &amp; Chr(13) &amp; Chr(10) &amp; "]"
+    Debug.Print ChrW(&amp;H21B3)            ' a Unicode arrow
+End Sub</code></pre>
+  <pre class="out">A
+65
+97
+9
+[	]
+[
+]
+↳</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_chr(), bi_asc()</p>
+</section>
+
+<!-- meta: group=Functions | name=Replace | anchor=fn-replace -->
+<section class="ref" id="fn-replace">
+  <div class="ref__head">
+    <h3 class="ref__name">Replace</h3>
+    <p class="ref__sig">Replace(s, find, replace [, start [, count [, compare]]])</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Every occurrence of <i>find</i> is replaced with <i>replace</i>.
+  Case-sensitive by default.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Replace("a-b-c", "-", "+")
+    Debug.Print Replace("aaa", "a", "bb")     ' all occurrences
+    Debug.Print Replace("abc", "x", "y")      ' nothing to replace
+    Debug.Print Replace("Hello", "l", "")     ' delete: "Heo"
+    Debug.Print Replace("Hello", "l", "L")    ' case-sensitive
+End Sub</code></pre>
+  <pre class="out">a+b+c
+bbbbbb
+abc
+Heo
+HeLLo</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_replace()</p>
+</section>
+
+<!-- meta: group=Functions | name=Split and Join | anchor=fn-split -->
+<section class="ref" id="fn-split">
+  <div class="ref__head">
+    <h3 class="ref__name">Split · Join</h3>
+    <p class="ref__sig">Split(s [, delim]) · Join(array [, delim])</p>
+    <span class="badge badge--ret">Variant() / String</span>
+  </div>
+  <p><code>Split</code> returns a <b>0-based</b> array of strings.
+  <code>Join</code> is the inverse. Note the index base: <code>Split</code> gives
+  <code>a(0)</code>, unlike a <code>Dim a(1 To 10)</code> array.</p>
+  <pre><code>Sub Demo()
+    Dim parts As Variant
+    parts = Split("a,b,c", ",")
+    Debug.Print LBound(parts)          ' 0
+    Debug.Print UBound(parts)          ' 2
+    Debug.Print parts(0)
+    Debug.Print parts(2)
+    Debug.Print Join(parts, "-")
+
+    ' one element when the delimiter is missing
+    Dim one As Variant
+    one = Split("abc", ",")
+    Debug.Print UBound(one) - LBound(one) + 1
+    Debug.Print one(0)
+
+    ' two elements when the delimiter appears once
+    Dim two As Variant
+    two = Split("a|b", "|")
+    Debug.Print UBound(two) + 1
+End Sub</code></pre>
+  <pre class="out">0
+2
+a
+c
+a-b-c
+1
+abc
+2</pre>
+  <div class="note">
+    <p><b>Why <code>Split</code> is 0-based but <code>Dim a(1 To 5)</code> is
+    1-based:</b> that is VBA itself — <code>Split</code>/<code>Array</code> produce
+    0-based arrays, a plain <code>Dim</code> gives 0-based too unless you write
+    <code>1 To</code>. Use <code>LBound</code>/<code>UBound</code>, not literal
+    indices.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_split(), bi_join()</p>
+</section>
+
+<!-- meta: group=Functions | name=InStrRev | anchor=fn-instrrev -->
+<section class="ref" id="fn-instrrev">
+  <div class="ref__head">
+    <h3 class="ref__name">InStrRev</h3>
+    <p class="ref__sig">InStrRev(haystack, needle [, start [, compare]])</p>
+    <span class="badge badge--ret">Long</span>
+  </div>
+  <p>Like <code>InStr</code> but searches from the <b>end</b>. Returns the
+  1-based position of the <b>last</b> occurrence, or <code>0</code> when not
+  found.</p>
+  <pre><code>Sub Demo()
+    Debug.Print InStrRev("a/b/c", "/")     ' 4  (the second slash)
+    Debug.Print InStrRev("a/b/c", "x")     ' 0
+    ' the classic use: the file name after the last backslash
+    Dim path As String
+    path = "C:\temp\report.csv"
+    Debug.Print Mid(path, InStrRev(path, "\") + 1)
+End Sub</code></pre>
+  <pre class="out">4
+0
+report.csv</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_instrrev()</p>
+</section>
+
+<!-- meta: group=Functions | name=String and Space | anchor=fn-string -->
+<section class="ref" id="fn-string">
+  <div class="ref__head">
+    <h3 class="ref__name">String · Space</h3>
+    <p class="ref__sig">String(n, char) · Space(n)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p><code>String</code> repeats the first character of <i>char</i> n times;
+  <code>Space</code> is <code>String(n, " ")</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print "[" &amp; String(3, "x") &amp; "]"
+    Debug.Print "[" &amp; Space(5) &amp; "]"
+    Debug.Print String(4, "ab")        ' only the first character counts
+    Debug.Print "[" &amp; String(0, "x") &amp; "]"
+    ' a real use: a horizontal rule
+    Debug.Print String(10, "-")
+End Sub</code></pre>
+  <pre class="out">[xxx]
+[     ]
+aaaa
+[]
+----------</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_string(), bi_space()</p>
+</section>
+
+<!-- meta: group=Functions | name=StrReverse | anchor=fn-strreverse -->
+<section class="ref" id="fn-strreverse">
+  <div class="ref__head">
+    <h3 class="ref__name">StrReverse</h3>
+    <p class="ref__sig">StrReverse(s)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Reverses a string character by character. Useful for "find the last
+  occurrence" tricks in very old code
+  (<code>InStr(StrReverse(s), ch)</code>).</p>
+  <pre><code>Sub Demo()
+    Debug.Print StrReverse("abc")
+    Debug.Print StrReverse("Hello, world")
+    Debug.Print StrReverse("")
+    Debug.Print StrReverse("a")
+End Sub</code></pre>
+  <pre class="out">cba
+dlrow ,olleH
+
+a</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_strreverse()</p>
+</section>
+
+<!-- meta: group=Functions | name=StrComp and CStr | anchor=fn-strcomp -->
+<section class="ref" id="fn-strcomp">
+  <div class="ref__head">
+    <h3 class="ref__name">StrComp · CStr</h3>
+    <p class="ref__sig">StrComp(a, b [, compare]) · CStr(expr)</p>
+    <span class="badge badge--ret">Integer / String</span>
+  </div>
+  <p><code>StrComp</code> returns <code>-1</code>, <code>0</code> or
+  <code>1</code> like a comparison operator, but returns a <b>number</b> you can
+  store. The <i>compare</i> argument works the same way as in
+  <code>InStr</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print StrComp("abc", "abc")                  ' 0  equal
+    Debug.Print StrComp("abc", "abd")                  ' -1 a &lt; b
+    Debug.Print StrComp("b", "a")                      ' 1  b &gt; a
+    ' binary compare: uppercase sorts BEFORE lowercase
+    Debug.Print StrComp("a", "B")
+    ' text compare: case-insensitive
+    Debug.Print StrComp("a", "B", vbTextCompare)
+    Debug.Print CStr(42)
+    Debug.Print CStr(1.5)
+    Debug.Print CStr(True)                            ' "True", NOT "-1"
+    Debug.Print CInt(True)                            ' -1  (Boolean IS -1 as a number)
+    Debug.Print "[" &amp; CStr(Empty) &amp; "]"
+End Sub</code></pre>
+  <pre class="out">0
+-1
+1
+1
+-1
+42
+1.5
+True
+-1
+[]</pre>
+  <div class="note note--warn">
+    <p><code>CStr(True)</code> is <code>"True"</code>, but <code>CInt(True)</code>
+    is <code>-1</code>. A Boolean always behaves as -1/0 in arithmetic, yet
+    <code>CStr</code> gives its <i>name</i>. That asymmetry surprises people.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_strcomp(), bi_cstr()</p>
+<div class="alias-group"><span class="alias" id="fn-join"></span><span class="alias" id="fn-rtrim"></span><span class="alias" id="fn-ltrim"></span><span class="alias" id="fn-asc"></span><span class="alias" id="fn-space"></span><span class="alias" id="fn-lcase"></span><span class="alias" id="fn-ucase"></span><span class="alias" id="fn-cstr"></span><span class="alias" id="fn-right"></span><span class="alias" id="fn-left"></span></div>
+</section>
+<!-- meta: group=Functions | name=Date serial values | anchor=date-serial -->
+<section class="ref" id="date-serial">
+  <div class="ref__head">
+    <h3 class="ref__name">Date serial numbers</h3>
+    <p class="ref__sig">CDbl(date) · DateSerial(y, m, d)</p>
+    <span class="badge badge--ret">Double</span>
+  </div>
+  <p>A VBA <code>Date</code> is a <b>Double</b>: the integer part is the number of
+  days since <b>1899-12-30</b>, the fraction is the time of day. That is the OLE
+  Automation encoding Excel uses internally.</p>
+  <table>
+    <tr><th>Date</th><th>Serial</th><th></th></tr>
+    <tr><td>1899-12-30</td><td>0</td><td>the epoch</td></tr>
+    <tr><td>1899-12-31</td><td>1</td><td></td></tr>
+    <tr><td>1900-01-01</td><td>2</td><td></td></tr>
+    <tr><td>2024-01-01</td><td>45292</td><td></td></tr>
+    <tr><td>any date, 12:00</td><td>n + 0.5</td><td>noon is half a day</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print CDbl(#12/30/1899#)        ' 0  — the epoch
+    Debug.Print CDbl(#12/31/1899#)        ' 1
+    Debug.Print CDbl(#1/1/1900#)          ' 2
+    Debug.Print CDbl(#1/1/2024#)          ' 45292
+    Debug.Print CDbl(DateSerial(2024, 1, 15))
+    ' noon is exactly 0.5
+    Debug.Print CDbl(TimeSerial(12, 0, 0))
+    ' a date plus a time is one number
+    Debug.Print CDbl(DateSerial(2024, 1, 1)) + CDbl(TimeSerial(6, 0, 0))
+End Sub</code></pre>
+  <pre class="out">0
+1
+2
+45292
+45306
+0.5
+45292.25</pre>
+  <div class="note note--warn">
+    <p><b>Dates before 1900-03-01 differ from Excel by one day.</b> Excel
+    inherited a bug from Lotus 1-2-3: it treats <b>1900 as a leap year</b> and
+    reserves serial 60 for a 29 February that never existed. This emulator uses
+    the real Gregorian calendar, so:
+    <code>1900-02-28</code> is <b>59</b> here and <b>60</b> in Excel, and
+    <code>1900-03-01</code> is <b>61</b> in both. Every date from 1900-03-01
+    onwards is identical. Real business code never touches that window — but if
+    you migrate spreadsheet serials from before 1900, add 1.</p>
+  </div>
+  <p class="ref__src">src/date.rs &middot; date_serial(), parts_from_serial()</p>
+</section>
+
+<!-- meta: group=Functions | name=Year Month Day Hour Minute Second | anchor=fn-date-parts -->
+<section class="ref" id="fn-date-parts">
+  <div class="ref__head">
+    <h3 class="ref__name">Year · Month · Day · Hour · Minute · Second</h3>
+    <p class="ref__sig">Year(d) · Month(d) · Day(d) · Hour(t) · Minute(t) · Second(t)</p>
+    <span class="badge badge--ret">Integer</span>
+  </div>
+  <p>Extract one component from a date. The same six functions work on a full
+  <code>Now()</code> value — the time part is just the fraction.</p>
+  <pre><code>Sub Demo()
+    Dim d As Date
+    d = DateSerial(2024, 3, 7)
+    Debug.Print Year(d)
+    Debug.Print Month(d)
+    Debug.Print Day(d)
+
+    Dim t As Date
+    t = TimeSerial(14, 35, 9)
+    Debug.Print Hour(t)
+    Debug.Print Minute(t)
+    Debug.Print Second(t)
+End Sub</code></pre>
+  <pre class="out">2024
+3
+7
+14
+35
+9</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_year(), bi_month(), bi_day(), bi_hour(), bi_minute(), bi_second()</p>
+</section>
+
+<!-- meta: group=Functions | name=Weekday WeekdayName MonthName | anchor=fn-weekday -->
+<section class="ref" id="fn-weekday">
+  <div class="ref__head">
+    <h3 class="ref__name">Weekday · WeekdayName · MonthName</h3>
+    <p class="ref__sig">Weekday(d [, firstday]) · WeekdayName(n) · MonthName(n)</p>
+    <span class="badge badge--ret">Integer / String</span>
+  </div>
+  <p><code>Weekday</code> returns <b>1 = Sunday</b> by default
+  (<code>vbSunday</code>). The optional <i>firstday</i> rotates the numbering:
+  <code>Weekday(d, vbMonday)</code> gives 1 for Monday.</p>
+  <pre><code>Sub Demo()
+    Dim d As Date
+    d = DateSerial(2024, 3, 7)          ' a Thursday
+    Debug.Print Weekday(d)               ' 5  (1=Sun, 2=Mon, ..., 5=Thu)
+    Debug.Print Weekday(d, vbMonday)     ' 4  (1=Mon .. 4=Thu)
+    Debug.Print WeekdayName(Weekday(d))  ' Thursday
+    Debug.Print MonthName(Month(d))      ' March
+    Debug.Print MonthName(3)             ' March
+End Sub</code></pre>
+  <pre class="out">5
+4
+Thursday
+March
+March</pre>
+  <div class="note">
+    <p><b>Sunday is 1</b> in VBA — unlike most databases where Monday is 1. Pass
+    <code>vbMonday</code> explicitly if that is what you mean.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_weekday(), bi_weekdayname(), bi_monthname()</p>
+</section>
+
+<!-- meta: group=Functions | name=DateAdd and DateDiff | anchor=fn-dateadd -->
+<section class="ref" id="fn-dateadd">
+  <div class="ref__head">
+    <h3 class="ref__name">DateAdd · DateDiff</h3>
+    <p class="ref__sig">DateAdd(interval, n, date) · DateDiff(interval, d1, d2)</p>
+    <span class="badge badge--ret">Date / Long</span>
+  </div>
+  <p>The interval is a <b>string</b>, not a constant:</p>
+  <table>
+    <tr><th>Interval</th><th>Meaning</th></tr>
+    <tr><td><code>"yyyy"</code></td><td>year</td></tr>
+    <tr><td><code>"q"</code></td><td>quarter</td></tr>
+    <tr><td><code>"m"</code></td><td>month</td></tr>
+    <tr><td><code>"d"</code></td><td>day</td></tr>
+    <tr><td><code>"w"</code></td><td>weekday (same as d)</td></tr>
+    <tr><td><code>"ww"</code></td><td>week</td></tr>
+    <tr><td><code>"h"</code></td><td>hour</td></tr>
+    <tr><td><code>"n"</code></td><td><b>minute</b> (not <code>m</code>!)</td></tr>
+    <tr><td><code>"s"</code></td><td>second</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim d As Date
+    d = DateSerial(2024, 3, 7)
+    Debug.Print Format(DateAdd("m", 1, d), "yyyy-mm-dd")
+    Debug.Print Format(DateAdd("d", 30, d), "yyyy-mm-dd")
+    Debug.Print Format(DateAdd("yyyy", -1, d), "yyyy-mm-dd")
+
+    Debug.Print DateDiff("d", DateSerial(2024, 1, 1), DateSerial(2024, 1, 31))
+    Debug.Print DateDiff("m", DateSerial(2024, 1, 1), DateSerial(2024, 3, 1))
+    Debug.Print DateDiff("yyyy", DateSerial(2020, 1, 1), DateSerial(2024, 1, 1))
+End Sub</code></pre>
+  <pre class="out">2024-04-07
+2024-04-06
+2023-03-07
+30
+2
+4</pre>
+  <div class="note note--warn">
+    <p><b><code>"m"</code> is month, <code>"n"</code> is minute.</b> This is the
+    one interval choice everyone gets wrong — there is no <code>"min"</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_dateadd(), bi_datediff()</p>
+</section>
+
+<!-- meta: group=Functions | name=DateSerial TimeSerial | anchor=fn-dateserial -->
+<section class="ref" id="fn-dateserial">
+  <div class="ref__head">
+    <h3 class="ref__name">DateSerial · TimeSerial</h3>
+    <p class="ref__sig">DateSerial(y, m, d) · TimeSerial(h, m, s)</p>
+    <span class="badge badge--ret">Date</span>
+  </div>
+  <p><b>Out-of-range components roll over</b> instead of failing. Month 13 is
+  January of the next year, day 32 is the next month. That is used deliberately
+  in real code to compute "last day of the previous month".</p>
+  <pre><code>Sub Demo()
+    Debug.Print Format(DateSerial(2024, 13, 1), "yyyy-mm-dd")   ' next year
+    Debug.Print Format(DateSerial(2024, 1, 32), "yyyy-mm-dd")   ' next month
+    Debug.Print Format(DateSerial(2024, 0, 15), "yyyy-mm-dd")   ' previous December
+    Debug.Print Format(DateSerial(1900, 2, 29), "yyyy-mm-dd")   ' NOT a leap year
+    ' last day of the previous month: day 0 of this month
+    Dim d As Date
+    d = DateSerial(2024, 3, 1)
+    Debug.Print Format(DateSerial(Year(d), Month(d), 0), "yyyy-mm-dd")
+    Debug.Print Format(TimeSerial(10, 30, 0), "hh:nn:ss")
+    Debug.Print Format(TimeSerial(10, 90, 0), "hh:nn:ss")       ' 90 min rolls over
+End Sub</code></pre>
+  <pre class="out">2025-01-01
+2024-02-01
+2023-12-15
+1900-03-01
+2024-02-29
+10:30:00
+11:30:00</pre>
+  <div class="note note--warn">
+    <p><code>DateSerial(1900, 2, 29)</code> gives 1900-03-01, because 1900 is
+    <b>not</b> a real leap year (see the note on the serial-number section).</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_dateserial(), bi_timeserial()</p>
+</section>
+
+<!-- meta: group=Functions | name=DateValue TimeValue CDate | anchor=fn-datevalue -->
+<section class="ref" id="fn-datevalue">
+  <div class="ref__head">
+    <h3 class="ref__name">DateValue · TimeValue · CDate</h3>
+    <p class="ref__sig">DateValue(s) · TimeValue(s) · CDate(expr)</p>
+    <span class="badge badge--ret">Date</span>
+  </div>
+  <p>Parse a string into a date. <code>DateValue</code> keeps only the date part,
+  <code>TimeValue</code> only the time part, <code>CDate</code> keeps both.
+  Accepted formats: <code>yyyy-mm-dd</code>, <code>dd.mm.yyyy</code>,
+  <code>dd/mm/yyyy</code>, <code>mm/dd/yyyy</code>, an optional
+  <code>hh:mm:ss</code>, and a <b>time on its own</b>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Format(DateValue("2024-01-15"), "yyyy-mm-dd")
+    Debug.Print Format(DateValue("15.01.2024"), "yyyy-mm-dd")
+    Debug.Print Format(TimeValue("10:30:00"), "hh:nn:ss")
+    Debug.Print Format(TimeValue("10:30"), "hh:nn:ss")
+    Debug.Print Format(CDate("2024-01-15 10:30:00"), "yyyy-mm-dd hh:nn:ss")
+    Debug.Print Hour(TimeValue("14:05"))
+End Sub</code></pre>
+  <pre class="out">2024-01-15
+2024-01-15
+10:30:00
+10:30:00
+2024-01-15 10:30:00
+14</pre>
+  <div class="note">
+    <p>An unparseable string is a <b>run-time error</b> ("not a date"), not a
+    silent zero. That is deliberate — a zero date is 1899-12-30 and would hide
+    the problem.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_datevalue(), bi_timevalue(), bi_cdate()</p>
+</section>
+
+<!-- meta: group=Functions | name=Now Date Time Timer | anchor=fn-now -->
+<section class="ref" id="fn-now">
+  <div class="ref__head">
+    <h3 class="ref__name">Now · Date · Time · Timer</h3>
+    <p class="ref__sig">Now · Date · Time · Timer</p>
+    <span class="badge badge--ret">Date / Double</span>
+    <span class="badge badge--warn">non-deterministic</span>
+  </div>
+  <p>Current date and time. <code>Now</code> is date + time, <code>Date</code>
+  is today at midnight, <code>Time</code> is today's time, and <code>Timer</code>
+  is the number of seconds since midnight (used to measure elapsed time).</p>
+  <p>These depend on the clock, so the example below only asserts
+  <b>relationships</b> between them, not exact values.</p>
+  <pre><code>Sub Demo()
+    ' Date is Now with the time removed
+    Debug.Print (Date = DateValue(CDate(Now)))
+    ' the day part of Now is Date, so the difference is under one day
+    Debug.Print (CDbl(Now) - CDbl(Date) &lt; 1)
+    ' Timer is the seconds-of-day part as a number
+    Dim t As Double
+    t = Timer
+    Debug.Print (t &gt;= 0 And t &lt; 86400)
+    ' Date + Time reassembles Now (to the second)
+    Debug.Print (Round((CDbl(Date) + CDbl(Time)) * 86400) = Round(CDbl(Now) * 86400))
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True</pre>
+  <div class="note">
+    <p><b>For tests</b> prefer a fixed <code>DateSerial(...)</code> over
+    <code>Now()</code> — otherwise the test fails at midnight. If you must use the
+    clock, assert a relation, as above.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_now(), bi_date(), bi_time(), bi_timer()</p>
+<div class="alias-group"><span class="alias" id="fn-date"></span><span class="alias" id="fn-day"></span><span class="alias" id="fn-timer"></span><span class="alias" id="fn-cdate"></span><span class="alias" id="fn-timevalue"></span><span class="alias" id="fn-timeserial"></span><span class="alias" id="fn-hour"></span><span class="alias" id="fn-month"></span><span class="alias" id="fn-monthname"></span><span class="alias" id="fn-minute"></span><span class="alias" id="fn-second"></span><span class="alias" id="fn-time"></span><span class="alias" id="fn-weekdayname"></span><span class="alias" id="fn-year"></span><span class="alias" id="fn-datediff"></span></div>
+</section>
+<!-- meta: group=Functions | name=IsArray IsDate IsEmpty IsNull | anchor=fn-istype -->
+<section class="ref" id="fn-istype">
+  <div class="ref__head">
+    <h3 class="ref__name">IsArray · IsDate · IsEmpty · IsNull · IsNumeric · IsObject · IsError · IsMissing</h3>
+    <p class="ref__sig">Is<i>Type</i>(expr)</p>
+    <span class="badge badge--ret">Boolean</span>
+  </div>
+  <p>Type tests. They never raise an error and never convert — they only answer a
+  yes/no question.</p>
+  <table>
+    <tr><th>Function</th><th>True when</th></tr>
+    <tr><td><code>IsArray</code></td><td>the value is an array</td></tr>
+    <tr><td><code>IsDate</code></td><td>the value can be read as a date</td></tr>
+    <tr><td><code>IsEmpty</code></td><td>the <code>Variant</code> was never assigned</td></tr>
+    <tr><td><code>IsNull</code></td><td>the value is <code>Null</code></td></tr>
+    <tr><td><code>IsNumeric</code></td><td>the value can be read as a number</td></tr>
+    <tr><td><code>IsObject</code></td><td>the value is an object reference</td></tr>
+    <tr><td><code>IsError</code></td><td>the value is an error value</td></tr>
+    <tr><td><code>IsMissing</code></td><td>an <code>Optional Variant</code> argument was not passed</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim v As Variant, d As Object, a As Variant
+    Set d = CreateObject("Scripting.Dictionary")
+    a = Array(1, 2)
+
+    Debug.Print IsEmpty(v)            ' True - never assigned
+    Debug.Print IsArray(a)            ' True
+    Debug.Print IsObject(d)           ' True
+    Debug.Print IsNull(Null)          ' True
+    Debug.Print IsNull(v)             ' False - Empty is NOT Null
+    Debug.Print IsNumeric(42)         ' True
+    Debug.Print IsNumeric("42")       ' True - the string parses
+    Debug.Print IsNumeric("abc")      ' False
+    Debug.Print IsDate("2024-01-15")  ' True
+    Debug.Print IsDate("hello")       ' False
+    Debug.Print IsArray(42)           ' False
+    Debug.Print IsObject(42)          ' False
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True
+False
+True
+True
+False
+True
+False
+False
+False</pre>
+  <div class="note note--warn">
+    <p><b><code>Empty</code> and <code>Null</code> are different.</b>
+    <code>IsEmpty(x)</code> means "never assigned"; <code>IsNull(x)</code> means
+    "explicitly Null". A freshly <code>Dim</code>ed Variant is <code>Empty</code>,
+    not <code>Null</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_isarray(), bi_isdate(), bi_isempty(), bi_isnull(), bi_isnumeric(), bi_isobject(), bi_iserror(), bi_ismissing()</p>
+</section>
+
+<!-- meta: group=Functions | name=TypeName and VarType | anchor=fn-typename -->
+<section class="ref" id="fn-typename">
+  <div class="ref__head">
+    <h3 class="ref__name">TypeName · VarType</h3>
+    <p class="ref__sig">TypeName(expr) · VarType(expr)</p>
+    <span class="badge badge--ret">String / Integer</span>
+  </div>
+  <p><code>TypeName</code> is the readable type name; <code>VarType</code> is the
+  numeric code (see the <a href="#const-all">vb* constants</a>). Both are useful
+  in error messages.</p>
+  <pre><code>Sub Demo()
+    Debug.Print TypeName(42)
+    Debug.Print TypeName(1.5)
+    Debug.Print TypeName("abc")
+    Debug.Print TypeName(True)
+    Debug.Print TypeName(Empty)
+    Debug.Print TypeName(Null)
+    Debug.Print TypeName(Array(1, 2))
+    Debug.Print VarType(42)
+    Debug.Print VarType("abc")
+    Debug.Print VarType(Array(1, 2))
+End Sub</code></pre>
+  <pre class="out">Long
+Double
+String
+Boolean
+Empty
+Null
+Variant()
+3
+8
+8204</pre>
+  <div class="note">
+    <p><code>TypeName</code> of an array is its element type plus
+    <code>()</code> — <code>"Variant()"</code> for <code>Array(1, 2)</code>,
+    <code>"Long()"</code> for <code>Dim a(1 To 3) As Long</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_typename(), bi_vartype()</p>
+</section>
+
+<!-- meta: group=Functions | name=IIf | anchor=fn-iif -->
+<section class="ref" id="fn-iif">
+  <div class="ref__head">
+    <h3 class="ref__name">IIf</h3>
+    <p class="ref__sig">IIf(condition, true_part, false_part)</p>
+    <span class="badge badge--ret">Variant</span>
+    <span class="badge badge--warn">both sides are evaluated</span>
+  </div>
+  <p>Inline conditional. <b>Both branches are always evaluated</b> before the
+  choice is made — that is VBA, and it means <code>IIf(x &lt;&gt; 0, 1 / x, 0)</code>
+  still divides by zero.</p>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    n = 7
+    Debug.Print IIf(n &gt; 5, "big", "small")
+    Debug.Print IIf(n &gt; 10, "big", "small")
+    Debug.Print IIf(True, 1, 2)
+    Debug.Print IIf(False, 1, 2)
+    ' the usual use: avoid printing "False"
+    Debug.Print IIf(n Mod 2 = 0, "even", "odd")
+End Sub</code></pre>
+  <pre class="out">big
+small
+1
+2
+odd</pre>
+  <div class="note note--err">
+    <p><b><code>IIf(x &lt;&gt; 0, 1 / x, 0)</code> raises a divide-by-zero error</b>,
+    because <code>1 / x</code> is computed even when <code>x</code> is 0. Use an
+    <code>If</code> block instead.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_iif()</p>
+</section>
+
+<!-- meta: group=Functions | name=Array LBound UBound | anchor=fn-array -->
+<section class="ref" id="fn-array">
+  <div class="ref__head">
+    <h3 class="ref__name">Array · LBound · UBound</h3>
+    <p class="ref__sig">Array(a, b, c) · LBound(arr [, dim]) · UBound(arr [, dim])</p>
+    <span class="badge badge--ret">Variant() / Long</span>
+  </div>
+  <p><code>Array</code> builds a <b>0-based</b> array from its arguments.
+  <code>LBound</code>/<code>UBound</code> give the bounds of a dimension —
+  <b>always use them</b> instead of hard-coded indices.</p>
+  <pre><code>Sub Demo()
+    Dim a As Variant
+    a = Array(10, 20, 30)
+    Debug.Print LBound(a)                   ' 0
+    Debug.Print UBound(a)                   ' 2
+    Debug.Print UBound(a) - LBound(a) + 1   ' length = 3
+    Debug.Print a(0) &amp; "|" &amp; a(2)
+
+    ' a 1-based Dim array has different bounds
+    Dim b(1 To 5) As Long
+    Debug.Print LBound(b) &amp; ".." &amp; UBound(b)
+
+    ' 2D: bounds per dimension
+    Dim c(1 To 3, 1 To 4) As Long
+    Debug.Print LBound(c, 1) &amp; ".." &amp; UBound(c, 1)
+    Debug.Print LBound(c, 2) &amp; ".." &amp; UBound(c, 2)
+End Sub</code></pre>
+  <pre class="out">0
+2
+3
+10|30
+1..5
+1..3
+1..4</pre>
+  <div class="note note--warn">
+    <p><b>Three different index bases in one language:</b>
+    <code>Array</code>/<code>Split</code> → 0-based; <code>Dim a(3)</code> →
+    0-based; <code>Dim a(1 To 3)</code> → 1-based. Always ask
+    <code>LBound</code> instead of assuming.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_array(), bi_lbound(), bi_ubound()</p>
+<div class="alias-group"><span class="alias" id="fn-isarray"></span><span class="alias" id="fn-isdate"></span><span class="alias" id="fn-isempty"></span><span class="alias" id="fn-iserror"></span><span class="alias" id="fn-ismissing"></span><span class="alias" id="fn-isnull"></span><span class="alias" id="fn-isnumeric"></span><span class="alias" id="fn-isobject"></span><span class="alias" id="fn-vartype"></span><span class="alias" id="fn-lbound"></span><span class="alias" id="fn-ubound"></span></div>
+</section>
+<!-- meta: group=Reference | name=File I/O and lint rules | anchor=stmt-file-io -->
+
+<section class="ref" id="stmt-file-io">
+  <div class="ref__head">
+    <h3 class="ref__name">File I/O — Open, Print #, Input #</h3>
+    <p class="ref__sig">Open <i>path</i> For <i>mode</i> As #<i>n</i> … Close [#<i>n</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+    <span class="badge badge--warn">sandboxed</span>
+  </div>
+  <p>VBA file I/O is <b>core language</b>, not a COM library — it needs no
+  reference. All paths are relative to a sandbox directory, so code under test
+  cannot touch real files. To work with real files, see
+  <a href="#sandbox-modes"><code>--sandbox off</code></a>.</p>
+  <table>
+    <tr><th>Mode</th><th>Effect</th></tr>
+    <tr><td><code>For Output</code></td><td>create or <b>truncate</b></td></tr>
+    <tr><td><code>For Append</code></td><td>create or write at the end</td></tr>
+    <tr><td><code>For Input</code></td><td>read; a missing file is <b>Err 53</b></td></tr>
+    <tr><td><code>For Binary</code></td><td>read/write; does <b>not</b> truncate</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim f As Integer
+    f = FreeFile
+    Open "demo.txt" For Output As #f
+    Print #f, "line1"
+    Print #f, "n="; 42            ' `;` glues: "n=42"
+    Write #f, "csv"; 7; True      ' `Write` adds quotes and commas
+    Close #f
+
+    ' read it back line by line
+    Dim s As String
+    f = FreeFile
+    Open "demo.txt" For Input As #f
+    Do While Not EOF(f)
+        Line Input #f, s
+        Debug.Print "[" &amp; s &amp; "]"
+    Loop
+    Close #f
+End Sub</code></pre>
+  <pre class="out">[line1]
+[n=42]
+["csv",7,#TRUE#]</pre>
+  <div class="note note--err">
+    <p><b><code>Print #</code> rejects a comma between arguments</b>
+    (<code>Print #f, "A", "B"</code>) with a compile error — that is Excel's
+    behaviour, and the <code>L9</code> lint rule catches it. Use <code>;</code>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_open(), parse_print_file(); src/files.rs</p>
+</section>
+
+<!-- meta: group=Getting started | name=Lint rules L1-L11 | anchor=index-lint -->
+<section id="index-lint">
+  <h2>Lint rules (L1 – L11)</h2>
+  <p><code>--lint</code> reports things Excel itself refuses, <b>before</b> you
+  paste the code into a workbook. Every rule was measured against real Excel.</p>
+  <table>
+    <tr><th>ID</th><th>Rule</th><th>What Excel says</th></tr>
+    <tr><td><b>L1</b></td><td><code>Type</code>/<code>Enum</code> after a procedure</td><td>"Only comments may appear after End Sub"</td></tr>
+    <tr><td><b>L2</b></td><td>undeclared variable with <code>Option Explicit</code></td><td>"Variable not defined"</td></tr>
+    <tr><td><b>L3</b></td><td><code>1 / 0</code> with literals</td><td>"Division by zero" — <b>compile time</b></td></tr>
+    <tr><td><b>L4</b></td><td><code>Dim n As Integer</code> with a literal outside ±32768</td><td>"Constant expression not representable"</td></tr>
+    <tr><td><b>L5</b></td><td><code>Public Type</code> in a <code>.bas</code></td><td>runtime <code>0x800A9C68</code> over COM</td></tr>
+    <tr><td><b>L6</b></td><td><code>Resume</code> without <code>On Error</code></td><td>"Resume without error"</td></tr>
+    <tr><td><b>L7</b></td><td>missing <code>Option Explicit</code></td><td>warning only</td></tr>
+    <tr><td><b>L8</b></td><td><code>Public Enum</code> in a <code>.bas</code></td><td><b>HANGS</b> on COM <code>Application.Run</code></td></tr>
+    <tr><td><b>L9</b></td><td><code>Print #f, "A", "B"</code></td><td>compile error</td></tr>
+    <tr><td><b>L10</b></td><td><code>Print #f</code> with no arguments</td><td>compile error</td></tr>
+    <tr><td><b>L11</b></td><td><code>Len(42)</code> with a numeric literal</td><td>compile error</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print "see the notes: L1-L11 are caught by --lint,"
+    Debug.Print "not at run time."
+End Sub</code></pre>
+  <pre class="out">see the notes: L1-L11 are caught by --lint,
+not at run time.</pre>
+  <div class="note note--warn">
+    <p><b>L8 is the dangerous one:</b> a <code>.bas</code> with
+    <code>Public Enum</code> makes Excel open a VBE dialog and COM
+    <code>Run</code> hangs for 45+ seconds. There is no error message — it just
+    hangs. Use <code>Private Enum</code>.</p>
+  </div>
+  <p class="ref__src">src/lint.rs</p>
+</section>
+<!-- meta: group=Reference | name=Shell (running programs) | anchor=shell -->
+
+<section class="ref" id="shell">
+  <div class="ref__head">
+    <h3 class="ref__name">Shell — running programs</h3>
+    <p class="ref__sig">Shell(<i>command</i> [, <i>windowstyle</i>]) &rarr; <i>task id</i></p>
+    <span class="badge badge--fn">function</span>
+    <span class="badge badge--warn">opt-in</span>
+  </div>
+
+  <p><code>Shell</code> starts an external program and returns a task id, or
+  <code>0</code> on failure. It does <b>not</b> wait — the next statement runs
+  immediately.</p>
+
+  <div class="note note--err">
+    <p><b>Disabled by default.</b> Without <code>--allow-shell</code>,
+    <code>Shell</code> returns <code>0</code> and starts nothing. It does not
+    raise an error, so code like <code>If Shell(x) = 0 Then …</code> still
+    behaves sensibly instead of crashing.</p>
+    <p>This is a separate decision from <code>--sandbox</code>: file access and
+    process execution are different risks. <code>--sandbox off</code> does
+    <b>not</b> enable <code>Shell</code>, and adding <code>--allow-shell</code>
+    does not open the file system.</p>
+  </div>
+
+  <h4>Semantics (measured against Microsoft's documentation)</h4>
+  <table>
+    <tr><th>Aspect</th><th>Excel</th><th>This emulator</th></tr>
+    <tr>
+      <td>Returns</td>
+      <td><code>Double</code> — task id, <code>0</code> on failure</td>
+      <td>the OS process id (<code>PID</code>)</td>
+    </tr>
+    <tr>
+      <td>Waits?</td>
+      <td>No — asynchronous</td>
+      <td>No — same. See <code>ShellWait</code> below</td>
+    </tr>
+    <tr>
+      <td>Missing program</td>
+      <td>raises an error</td>
+      <td>depends on the variant — see below</td>
+    </tr>
+    <tr>
+      <td>2nd argument</td>
+      <td><code>windowstyle</code> 0–6</td>
+      <td>accepted and ignored (console host)</td>
+    </tr>
+    <tr>
+      <td>How the command runs</td>
+      <td>system shell</td>
+      <td><code>cmd /C &lt;command&gt;</code> on Windows, <code>sh -c</code> elsewhere</td>
+    </tr>
+  </table>
+
+  <p>Because the command goes through <code>cmd /C</code>, everything a VBA
+  programmer writes works unchanged: <code>Shell "dir /b"</code>,
+  <code>Shell "copy a.txt b.txt"</code>, <code>Shell "notepad.exe"</code>.</p>
+
+  <h4><code>windowstyle</code> constants</h4>
+  <table>
+    <tr><th>Constant</th><th>Value</th><th>Meaning</th></tr>
+    <tr><td><code>vbHide</code></td><td>0</td><td>window hidden</td></tr>
+    <tr><td><code>vbNormalFocus</code></td><td>1</td><td>normal size, focused</td></tr>
+    <tr><td><code>vbMinimizedFocus</code></td><td>2</td><td>minimised, focused</td></tr>
+    <tr><td><code>vbMaximizedFocus</code></td><td>3</td><td>maximised, focused</td></tr>
+    <tr><td><code>vbNormalNoFocus</code></td><td>4</td><td>normal size, no focus</td></tr>
+    <tr><td><code>vbMinimizedNoFocus</code></td><td>6</td><td>minimised, no focus</td></tr>
+  </table>
+  <p>They are accepted so existing code compiles and runs. A console-hosted
+  interpreter has no window to configure, so the value has no effect.</p>
+
+  <h4>Use</h4>
+  <pre><code>Sub Demo()
+    Dim id As Long
+    id = Shell("cmd /c dir /b", vbHide)
+    If id = 0 Then
+        Debug.Print "could not start"
+    Else
+        Debug.Print "started ok"
+    End If
+End Sub</code></pre>
+  <pre class="out">started ok</pre>
+  <p>The task id itself is not printed here because it is a real process id and
+  changes on every run. A program should only ever test it against
+  <code>0</code>, never compare it with a fixed number.</p>
+
+  <p class="ref__src">src/shell.rs &middot; run_async(); src/interp.rs &middot; "shell" arm</p>
+
+  <h4 style="margin-top:2rem"><code>ShellWait</code> — the waiting variant</h4>
+
+  <p>Not a VBA function — added by this emulator. It starts the program, waits
+  for it to finish, and returns the exit code. A non-zero exit becomes
+  <code>Err 5</code> with the code in the message.</p>
+
+  <p><b>Why it exists:</b> an asynchronous <code>Shell</code> in a command-line
+  tool is a race. <code>Shell "build.bat" : Debug.Print "done"</code> prints
+  "done" while the build is still running. When you actually need to know the
+  outcome, wait.</p>
+
+  <table>
+    <tr><th>Call</th><th>Waits?</th><th>Missing program</th><th>Use when</th></tr>
+    <tr>
+      <td><code>Shell(cmd)</code></td>
+      <td>no</td>
+      <td>not detected (cmd starts; the error happens later)</td>
+      <td>fire and forget</td>
+    </tr>
+    <tr>
+      <td><code>ShellWait(cmd)</code></td>
+      <td>yes</td>
+      <td><code>Err 5</code></td>
+      <td>you need the result</td>
+    </tr>
+  </table>
+
+  <pre><code>Sub Demo()
+    On Error Resume Next
+    ShellWait "cmd /c exit 0"
+    Debug.Print "success, err=" &amp; Err.Number
+    Err.Clear
+    ShellWait "cmd /c exit 7"
+    Debug.Print "failure, err=" &amp; Err.Number
+End Sub</code></pre>
+  <pre class="out">success, err=0
+failure, err=5</pre>
+
+  <p>Like <code>Shell</code>, <code>ShellWait</code> returns <code>0</code> and
+  does nothing unless <code>--allow-shell</code> is given — so the example above
+  needs the flag to show a real exit status.</p>
+</section>
+<!-- meta: group=Reference | name=Sandbox modes (--sandbox) | anchor=sandbox-modes -->
+
+<section class="ref" id="sandbox-modes">
+  <div class="ref__head">
+    <h3 class="ref__name">Sandbox modes — <code>--sandbox</code></h3>
+    <p class="ref__sig">vba-emulator [--sandbox off|<i>dir</i>] <i>file.vba</i> [<i>procedure</i>]</p>
+    <span class="badge badge--stmt">CLI</span>
+    <span class="badge badge--warn">security</span>
+  </div>
+
+  <p>By default the emulator <b>confines every file operation</b> to
+  <code>%TEMP%\vba_sandbox</code>. An absolute path outside it is rejected with
+  <code>Err 52</code>. This is the right default when you run code you did not
+  write.</p>
+
+  <p>But it also means a VBA program <b>cannot develop against real files</b>.
+  For that case there is <code>--sandbox off</code>: the interpreter gets
+  ordinary access to the file system, exactly like a normal program.</p>
+
+  <table>
+    <tr><th>Flag</th><th>Where file I/O goes</th><th>When to use</th></tr>
+    <tr>
+      <td><i>(none)</i></td>
+      <td><code>%TEMP%\vba_sandbox</code></td>
+      <td>default — running code you do not trust</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox &lt;dir&gt;</code></td>
+      <td>that directory only</td>
+      <td>one known data folder, nothing else</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox off</code></td>
+      <td>anywhere the process can reach</td>
+      <td>building your own application</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox=off</code></td>
+      <td>same as above (single token)</td>
+      <td>same</td>
+    </tr>
+  </table>
+
+  <h4>What changes between the modes</h4>
+  <table>
+    <tr><th>Behaviour</th><th>sandboxed (default)</th><th><code>--sandbox off</code></th></tr>
+    <tr>
+      <td><code>Open "file.txt"</code> (relative)</td>
+      <td>inside the sandbox</td>
+      <td>next to the <code>.vba</code> file</td>
+    </tr>
+    <tr>
+      <td>absolute path outside</td>
+      <td><code>Err 52</code></td>
+      <td>allowed</td>
+    </tr>
+    <tr>
+      <td><code>Environ("TEMP")</code></td>
+      <td><b>redirected</b> to the sandbox</td>
+      <td>the real <code>%TEMP%</code></td>
+    </tr>
+    <tr>
+      <td><code>ChDir</code></td>
+      <td>no-op</td>
+      <td>changes the current directory</td>
+    </tr>
+    <tr>
+      <td><code>CurDir()</code></td>
+      <td>the sandbox</td>
+      <td>the current directory</td>
+    </tr>
+    <tr>
+      <td><code>Kill</code>, <code>RmDir</code>, <code>FileCopy</code></td>
+      <td>inside the sandbox only</td>
+      <td>anywhere</td>
+    </tr>
+  </table>
+
+  <div class="note note--warn">
+    <p><b><code>Environ("TEMP")</code> differs on purpose.</b> In sandboxed mode
+    it returns the sandbox, not the real <code>%TEMP%</code>. Without that
+    redirection, ordinary code like
+    <code>Open Environ("TEMP") &amp; "\x.txt"</code> would build a path outside
+    the sandbox and fail with <code>Err 52</code> — the program would break for
+    a reason the user cannot see. Returning the real value in
+    <code>--sandbox off</code> mode keeps the meaning of <code>TEMP</code>
+    honest when nothing needs protecting.</p>
+  </div>
+
+  <div class="note note--err">
+    <p><b><code>--sandbox off</code> removes the protection.</b> The code you run
+    can read, overwrite and delete any file your user account can reach —
+    including <code>Kill "C:\important.docx"</code>. Use it only for code you
+    wrote or trust. There is no partial mode: it is sandboxed or it is not.</p>
+  </div>
+
+  <h4>Building a standalone application</h4>
+  <p>With <code>--sandbox off</code> the runtime is a complete VBA host: you can
+  keep data next to the script, read CSV, write reports, and run the whole thing
+  from a command line. No Excel, no <code>.xlsm</code>.</p>
+
+  <p>A program that builds its own input, processes it, and writes a report —
+  entirely from the command line, with no Excel anywhere:</p>
+
+  <pre><code>' app.vba — run with: vba-emulator --sandbox off app.vba Demo
+' (the same program runs sandboxed; the files then land in %TEMP%\vba_sandbox)
+Sub Demo()
+    Dim f As Long, line As String, total As Double
+    Dim n As Long
+
+    ' 1. produce some input next to the script
+    f = FreeFile
+    Open "sales.csv" For Output As #f
+    Print #f, "widget,10.25"
+    Print #f, "gadget,15.00"
+    Print #f, "doohickey,16.25"
+    Close #f
+
+    ' 2. read it back and total the second column
+    f = FreeFile
+    Open "sales.csv" For Input As #f      ' next to app.vba
+    Do While Not EOF(f)
+        Line Input #f, line
+        If line &lt;&gt; "" Then
+            total = total + Val(Split(line, ",")(1))
+            n = n + 1
+        End If
+    Loop
+    Close #f
+
+    ' 3. write the report
+    f = FreeFile
+    Open "report.txt" For Output As #f
+    Print #f, "rows: "; n
+    Print #f, "total: "; Format(total, "0.00")
+    Close #f
+
+    Debug.Print "wrote report.txt (" &amp; n &amp; " rows)"
+End Sub</code></pre>
+  <pre class="out">wrote report.txt (3 rows)</pre>
+
+  <p>Run it:</p>
+  <!-- no-verify: a shell session transcript, not VBA source -->
+  <pre><code>$ vba-emulator --sandbox off app.vba Demo
+wrote report.txt (3 rows)
+$ cat report.txt
+rows: 3
+total: 41.50</code></pre>
+
+  <h4>Choosing a directory instead of turning the sandbox off</h4>
+  <p>If your program only needs one folder, <code>--sandbox &lt;dir&gt;</code> is
+  strictly better: the code works, and a stray <code>..</code> or a wrong
+  absolute path still cannot leave it.</p>
+  <!-- no-verify: a shell command line, not VBA source -->
+  <pre><code>$ vba-emulator --sandbox ./data app.vba Main</code></pre>
+
+  <h4>From Rust</h4>
+  <p>The same three modes are available as constructors. The names are pinned
+  by <code>readme_sandbox_constructors</code> in <code>tests/readme_examples.rs</code>,
+  so they cannot drift from this page unnoticed.</p>
+  <!-- no-verify: Rust, compiled by readme_examples.rs, not by vba-emulator -->
+  <pre><code>use vba_emulator::Interp;
+
+let mut a = Interp::new();                    // %TEMP%\vba_sandbox
+let mut b = Interp::with_sandbox("./data");   // a chosen directory
+let mut c = Interp::unrestricted("./data");   // full access, start in ./data</code></pre>
+
+  <h4>Exit codes</h4>
+  <table>
+    <tr><th>Code</th><th>Meaning</th></tr>
+    <tr><td><code>0</code></td><td>ran successfully (or <code>--lint</code> found no errors)</td></tr>
+    <tr><td><code>1</code></td><td>parse or runtime error</td></tr>
+    <tr><td><code>2</code></td><td>bad usage: unknown option, <code>--sandbox</code> without a value, missing file argument</td></tr>
+  </table>
+
+  <p class="ref__src">src/main.rs &middot; parse_args(), Sandbox; src/files.rs &middot; FileTable::new()/unrestricted()/resolve()/ch_dir(); src/interp.rs &middot; Interp::with_sandbox()/unrestricted()</p>
+</section>
+
+</main>
+<a class="to-top" href="#top">&uarr; top</a>
+<script>
+// Search filters the sidebar and the index grid; scroll-spy highlights the
+// section in view. No dependencies — works from file:// with no network.
+(function () {
+  var box = document.getElementById('search');
+  if (box) {
+    box.addEventListener('input', function () {
+      var q = box.value.trim().toLowerCase();
+      document.querySelectorAll('.nav a, .grid a').forEach(function (a) {
+        var hit = a.textContent.toLowerCase().indexOf(q) !== -1;
+        a.classList.toggle('is-hidden', q !== '' && !hit);
+      });
+    });
+  }
+  var links = Array.prototype.slice.call(document.querySelectorAll('.nav a[href^="#"]'));
+  var byId = {};
+  links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+  var targets = Object.keys(byId)
+    .map(function (id) { return document.getElementById(id); })
+    .filter(Boolean);
+  if ('IntersectionObserver' in window) {
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        links.forEach(function (a) { a.classList.remove('is-active'); });
+        var a = byId[e.target.id];
+        if (a) {
+          a.classList.add('is-active');
+          var g = a.closest('details');
+          if (g) g.open = true;
+        }
+      });
+    }, { rootMargin: '0px 0px -75% 0px' });
+    targets.forEach(function (t) { obs.observe(t); });
+  }
+})();
+</script>
+</body>
+</html>

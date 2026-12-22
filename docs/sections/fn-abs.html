@@ -1,0 +1,136 @@
+<!-- meta: group=Functions | name=Abs | anchor=fn-abs -->
+<section class="ref" id="fn-abs">
+  <div class="ref__head">
+    <h3 class="ref__name">Abs</h3>
+    <p class="ref__sig">Abs(number)</p>
+    <span class="badge badge--ret">returns a number</span>
+  </div>
+  <p>Absolute value. Like every arithmetic builtin, a non-numeric argument is a
+  run-time error — <code>Abs(Null)</code> is <b>not</b> silently <code>Null</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Abs(-5)          ' 5
+    Debug.Print Abs(5)           ' 5
+    Debug.Print Abs(-5.5)        ' 5.5
+    Debug.Print Abs(0)           ' 0
+    Debug.Print Abs(-0.001)      ' .001
+End Sub</code></pre>
+  <pre class="out">5
+5
+5.5
+0
+0.001</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_abs()</p>
+</section>
+
+<!-- meta: group=Functions | name=Mid | anchor=fn-mid -->
+<section class="ref" id="fn-mid">
+  <div class="ref__head">
+    <h3 class="ref__name">Mid</h3>
+    <p class="ref__sig">Mid(string, start [, length])</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Substring, <b>1-based</b> (unlike most languages). Without <i>length</i> it
+  returns everything from <i>start</i> to the end. If <i>start</i> is past the
+  end, the result is an empty string. <code>Mid$</code> is the same function
+  with a <code>$</code> type-declaration suffix.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Mid("Hello", 2, 3)     ' ell
+    Debug.Print Mid("Hello", 2)        ' ello   (no length)
+    Debug.Print Mid$("Hello", 1, 1)    ' H      ($ suffix)
+    Debug.Print "[" &amp; Mid("Hello", 9) &amp; "]"   ' []   (past the end)
+    Debug.Print Mid("Hello", 3)        ' llo
+End Sub</code></pre>
+  <pre class="out">ell
+ello
+H
+[]
+llo</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_mid()</p>
+</section>
+
+<!-- meta: group=Functions | name=InStr | anchor=fn-instr -->
+<section class="ref" id="fn-instr">
+  <div class="ref__head">
+    <h3 class="ref__name">InStr</h3>
+    <p class="ref__sig">InStr([start,] haystack, needle [, compare])</p>
+    <span class="badge badge--ret">Long</span>
+  </div>
+  <p>Position of the first occurrence of <i>needle</i>, <b>1-based</b>, or
+  <code>0</code> when not found. <i>start</i> is a 1-based offset to search
+  from. The 4th argument selects the comparison: <code>vbBinaryCompare</code>
+  (0, case-sensitive — the default) or <code>vbTextCompare</code> (1,
+  case-insensitive).</p>
+  <pre><code>Sub Demo()
+    Debug.Print InStr("Hello", "l")                    ' 3
+    Debug.Print InStr("Hello", "z")                    ' 0  (not found)
+    Debug.Print InStr(4, "Hello", "l")                 ' 4  (start at 4)
+    Debug.Print InStr(1, "Hello", "L")                 ' 0  (binary: no match)
+    Debug.Print InStr(1, "Hello", "L", vbTextCompare)  ' 3  (case-insensitive)
+    Debug.Print InStr(1, "Hello", "L", vbBinaryCompare) ' 0
+End Sub</code></pre>
+  <pre class="out">3
+0
+4
+0
+3
+0</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_instr()</p>
+</section>
+
+<!-- meta: group=Functions | name=CInt | anchor=fn-cint -->
+<section class="ref" id="fn-cint">
+  <div class="ref__head">
+    <h3 class="ref__name">CInt</h3>
+    <p class="ref__sig">CInt(expr)</p>
+    <span class="badge badge--ret">Integer</span>
+    <span class="badge badge--warn">banker's rounding</span>
+  </div>
+  <p>Converts to a 16-bit <code>Integer</code>. <b>Rounds to the nearest even
+  number</b> at exactly .5 (banker's rounding), which is what Excel does — a
+  classic source of "why is my number off by one" bugs. Compare with
+  <code>Int</code> (floors) and <code>Fix</code> (truncates toward zero).</p>
+  <pre><code>Sub Demo()
+    Debug.Print CInt(2.4)    ' 2
+    Debug.Print CInt(2.5)    ' 2   (nearest EVEN)
+    Debug.Print CInt(3.5)    ' 4   (nearest EVEN)
+    Debug.Print CInt(-2.5)   ' -2
+    Debug.Print Int(2.9)     ' 2
+    Debug.Print Int(-2.9)    ' -3  (Int floors)
+    Debug.Print Fix(-2.9)    ' -2  (Fix truncates)
+End Sub</code></pre>
+  <pre class="out">2
+2
+4
+-2
+2
+-3
+-2</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_cint()</p>
+</section>
+
+<!-- meta: group=Functions | name=Format | anchor=fn-format -->
+<section class="ref" id="fn-format">
+  <div class="ref__head">
+    <h3 class="ref__name">Format</h3>
+    <p class="ref__sig">Format(expr, format)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Number formatting with the classic VBA format strings: <code>0</code> and
+  <code>#</code> digit placeholders, <code>.</code> and <code>,</code>
+  separators, <code>%</code>. Date tokens (<code>yyyy</code> <code>mm</code>
+  <code>dd</code> <code>hh</code> <code>nn</code> <code>ss</code>) are covered
+  on the <a href="#fn-format">date formatting</a> page.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Format(3.14159, "0.00")     ' 3.14
+    Debug.Print Format(1234567, "#,##0")    ' 1,234,567
+    Debug.Print Format(0.42, "0.0%")        ' 42.0%
+    Debug.Print Format(1234.5, "#,##0.00")  ' 1,234.50
+    Debug.Print Format(7, "000")            ' 007
+End Sub</code></pre>
+  <pre class="out">3.14
+1,234,567
+42.0%
+1,234.50
+007</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_format()</p>
+</section>

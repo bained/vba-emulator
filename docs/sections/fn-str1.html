@@ -1,0 +1,302 @@
+<!-- meta: group=Functions | name=Len Left Right Mid | anchor=fn-len -->
+<section class="ref" id="fn-len">
+  <div class="ref__head">
+    <h3 class="ref__name">Len · Left · Right · Mid</h3>
+    <p class="ref__sig">Len(s) · Left(s, n) · Right(s, n) · Mid(s, start [, n])</p>
+    <span class="badge badge--ret">Long / String</span>
+  </div>
+  <p>Length and substrings. Everything is <b>1-based</b>: the first character is
+  at position 1, not 0. Asking for more characters than exist returns the whole
+  string — <b>no error</b>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Len("hello")           ' 5
+    Debug.Print Len("")                ' 0
+    Debug.Print "[" &amp; Left("hello", 2) &amp; "]"
+    Debug.Print "[" &amp; Right("hello", 3) &amp; "]"
+    Debug.Print "[" &amp; Left("abc", 0) &amp; "]"    ' empty
+    Debug.Print "[" &amp; Left("abc", 10) &amp; "]"   ' the whole string
+    Debug.Print "[" &amp; Mid("hello", 2, 3) &amp; "]"
+    Debug.Print "[" &amp; Mid("hello", 3) &amp; "]"    ' to the end
+End Sub</code></pre>
+  <pre class="out">5
+0
+[he]
+[llo]
+[]
+[abc]
+[ell]
+[llo]</pre>
+  <div class="note">
+    <p><code>Len</code> on a <b>number</b> is a compile error in Excel
+    (the <code>L11</code> lint rule catches it). Convert first:
+    <code>Len(CStr(42))</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_len(), bi_left(), bi_right(), bi_mid()</p>
+</section>
+
+<!-- meta: group=Functions | name=Trim LTrim RTrim | anchor=fn-trim -->
+<section class="ref" id="fn-trim">
+  <div class="ref__head">
+    <h3 class="ref__name">Trim · LTrim · RTrim</h3>
+    <p class="ref__sig">Trim(s) · LTrim(s) · RTrim(s)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Removes <b>spaces</b> (not tabs or newlines) from both ends, the left end or
+  the right end.</p>
+  <pre><code>Sub Demo()
+    Debug.Print "[" &amp; Trim("  x  ") &amp; "]"
+    Debug.Print "[" &amp; LTrim("  x  ") &amp; "]"
+    Debug.Print "[" &amp; RTrim("  x  ") &amp; "]"
+    Debug.Print "[" &amp; Trim("") &amp; "]"
+End Sub</code></pre>
+  <pre class="out">[x]
+[x  ]
+[  x]
+[]</pre>
+  <div class="note note--warn">
+    <p><b>Trim only removes spaces (Chr 32)</b> — not tabs, not <code>vbTab</code>.
+    To strip both, chain them: <code>Trim(Replace(s, vbTab, " "))</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_trim(), bi_ltrim(), bi_rtrim()</p>
+</section>
+
+<!-- meta: group=Functions | name=UCase LCase | anchor=fn-case -->
+<section class="ref" id="fn-case">
+  <div class="ref__head">
+    <h3 class="ref__name">UCase · LCase</h3>
+    <p class="ref__sig">UCase(s) · LCase(s)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Upper- and lower-case conversion. Non-letters are unchanged.</p>
+  <pre><code>Sub Demo()
+    Debug.Print UCase("Hello")
+    Debug.Print LCase("Hello")
+    Debug.Print UCase("abc123-xyz")
+    Debug.Print LCase("ABC123-XYZ")
+End Sub</code></pre>
+  <pre class="out">HELLO
+hello
+ABC123-XYZ
+abc123-xyz</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_ucase(), bi_lcase()</p>
+</section>
+
+<!-- meta: group=Functions | name=Chr and Asc | anchor=fn-chr -->
+<section class="ref" id="fn-chr">
+  <div class="ref__head">
+    <h3 class="ref__name">Chr · Asc</h3>
+    <p class="ref__sig">Chr(code) · Asc(s)</p>
+    <span class="badge badge--ret">String / Integer</span>
+  </div>
+  <p><code>Chr</code> turns a character code into a one-character string;
+  <code>Asc</code> returns the code of the <b>first</b> character. <code>Chr</code>
+  is how you build control characters — <code>Chr(9)</code> is a tab,
+  <code>Chr(13)</code> a carriage return. <code>ChrW</code> handles Unicode
+  code points above 255.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Chr(65)                ' A
+    Debug.Print Asc("A")               ' 65
+    Debug.Print Asc("abc")             ' 97 (first char only)
+    Debug.Print Asc(Chr(9))            ' 9 — round trip
+    Debug.Print "[" &amp; Chr(9) &amp; "]"
+    Debug.Print "[" &amp; Chr(13) &amp; Chr(10) &amp; "]"
+    Debug.Print ChrW(&amp;H21B3)            ' a Unicode arrow
+End Sub</code></pre>
+  <pre class="out">A
+65
+97
+9
+[	]
+[
+]
+↳</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_chr(), bi_asc()</p>
+</section>
+
+<!-- meta: group=Functions | name=Replace | anchor=fn-replace -->
+<section class="ref" id="fn-replace">
+  <div class="ref__head">
+    <h3 class="ref__name">Replace</h3>
+    <p class="ref__sig">Replace(s, find, replace [, start [, count [, compare]]])</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Every occurrence of <i>find</i> is replaced with <i>replace</i>.
+  Case-sensitive by default.</p>
+  <pre><code>Sub Demo()
+    Debug.Print Replace("a-b-c", "-", "+")
+    Debug.Print Replace("aaa", "a", "bb")     ' all occurrences
+    Debug.Print Replace("abc", "x", "y")      ' nothing to replace
+    Debug.Print Replace("Hello", "l", "")     ' delete: "Heo"
+    Debug.Print Replace("Hello", "l", "L")    ' case-sensitive
+End Sub</code></pre>
+  <pre class="out">a+b+c
+bbbbbb
+abc
+Heo
+HeLLo</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_replace()</p>
+</section>
+
+<!-- meta: group=Functions | name=Split and Join | anchor=fn-split -->
+<section class="ref" id="fn-split">
+  <div class="ref__head">
+    <h3 class="ref__name">Split · Join</h3>
+    <p class="ref__sig">Split(s [, delim]) · Join(array [, delim])</p>
+    <span class="badge badge--ret">Variant() / String</span>
+  </div>
+  <p><code>Split</code> returns a <b>0-based</b> array of strings.
+  <code>Join</code> is the inverse. Note the index base: <code>Split</code> gives
+  <code>a(0)</code>, unlike a <code>Dim a(1 To 10)</code> array.</p>
+  <pre><code>Sub Demo()
+    Dim parts As Variant
+    parts = Split("a,b,c", ",")
+    Debug.Print LBound(parts)          ' 0
+    Debug.Print UBound(parts)          ' 2
+    Debug.Print parts(0)
+    Debug.Print parts(2)
+    Debug.Print Join(parts, "-")
+
+    ' one element when the delimiter is missing
+    Dim one As Variant
+    one = Split("abc", ",")
+    Debug.Print UBound(one) - LBound(one) + 1
+    Debug.Print one(0)
+
+    ' two elements when the delimiter appears once
+    Dim two As Variant
+    two = Split("a|b", "|")
+    Debug.Print UBound(two) + 1
+End Sub</code></pre>
+  <pre class="out">0
+2
+a
+c
+a-b-c
+1
+abc
+2</pre>
+  <div class="note">
+    <p><b>Why <code>Split</code> is 0-based but <code>Dim a(1 To 5)</code> is
+    1-based:</b> that is VBA itself — <code>Split</code>/<code>Array</code> produce
+    0-based arrays, a plain <code>Dim</code> gives 0-based too unless you write
+    <code>1 To</code>. Use <code>LBound</code>/<code>UBound</code>, not literal
+    indices.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_split(), bi_join()</p>
+</section>
+
+<!-- meta: group=Functions | name=InStrRev | anchor=fn-instrrev -->
+<section class="ref" id="fn-instrrev">
+  <div class="ref__head">
+    <h3 class="ref__name">InStrRev</h3>
+    <p class="ref__sig">InStrRev(haystack, needle [, start [, compare]])</p>
+    <span class="badge badge--ret">Long</span>
+  </div>
+  <p>Like <code>InStr</code> but searches from the <b>end</b>. Returns the
+  1-based position of the <b>last</b> occurrence, or <code>0</code> when not
+  found.</p>
+  <pre><code>Sub Demo()
+    Debug.Print InStrRev("a/b/c", "/")     ' 4  (the second slash)
+    Debug.Print InStrRev("a/b/c", "x")     ' 0
+    ' the classic use: the file name after the last backslash
+    Dim path As String
+    path = "C:\temp\report.csv"
+    Debug.Print Mid(path, InStrRev(path, "\") + 1)
+End Sub</code></pre>
+  <pre class="out">4
+0
+report.csv</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_instrrev()</p>
+</section>
+
+<!-- meta: group=Functions | name=String and Space | anchor=fn-string -->
+<section class="ref" id="fn-string">
+  <div class="ref__head">
+    <h3 class="ref__name">String · Space</h3>
+    <p class="ref__sig">String(n, char) · Space(n)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p><code>String</code> repeats the first character of <i>char</i> n times;
+  <code>Space</code> is <code>String(n, " ")</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print "[" &amp; String(3, "x") &amp; "]"
+    Debug.Print "[" &amp; Space(5) &amp; "]"
+    Debug.Print String(4, "ab")        ' only the first character counts
+    Debug.Print "[" &amp; String(0, "x") &amp; "]"
+    ' a real use: a horizontal rule
+    Debug.Print String(10, "-")
+End Sub</code></pre>
+  <pre class="out">[xxx]
+[     ]
+aaaa
+[]
+----------</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_string(), bi_space()</p>
+</section>
+
+<!-- meta: group=Functions | name=StrReverse | anchor=fn-strreverse -->
+<section class="ref" id="fn-strreverse">
+  <div class="ref__head">
+    <h3 class="ref__name">StrReverse</h3>
+    <p class="ref__sig">StrReverse(s)</p>
+    <span class="badge badge--ret">String</span>
+  </div>
+  <p>Reverses a string character by character. Useful for "find the last
+  occurrence" tricks in very old code
+  (<code>InStr(StrReverse(s), ch)</code>).</p>
+  <pre><code>Sub Demo()
+    Debug.Print StrReverse("abc")
+    Debug.Print StrReverse("Hello, world")
+    Debug.Print StrReverse("")
+    Debug.Print StrReverse("a")
+End Sub</code></pre>
+  <pre class="out">cba
+dlrow ,olleH
+
+a</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_strreverse()</p>
+</section>
+
+<!-- meta: group=Functions | name=StrComp and CStr | anchor=fn-strcomp -->
+<section class="ref" id="fn-strcomp">
+  <div class="ref__head">
+    <h3 class="ref__name">StrComp · CStr</h3>
+    <p class="ref__sig">StrComp(a, b [, compare]) · CStr(expr)</p>
+    <span class="badge badge--ret">Integer / String</span>
+  </div>
+  <p><code>StrComp</code> returns <code>-1</code>, <code>0</code> or
+  <code>1</code> like a comparison operator, but returns a <b>number</b> you can
+  store. The <i>compare</i> argument works the same way as in
+  <code>InStr</code>.</p>
+  <pre><code>Sub Demo()
+    Debug.Print StrComp("abc", "abc")                  ' 0  equal
+    Debug.Print StrComp("abc", "abd")                  ' -1 a &lt; b
+    Debug.Print StrComp("b", "a")                      ' 1  b &gt; a
+    ' binary compare: uppercase sorts BEFORE lowercase
+    Debug.Print StrComp("a", "B")
+    ' text compare: case-insensitive
+    Debug.Print StrComp("a", "B", vbTextCompare)
+    Debug.Print CStr(42)
+    Debug.Print CStr(1.5)
+    Debug.Print CStr(True)                            ' "True", NOT "-1"
+    Debug.Print CInt(True)                            ' -1  (Boolean IS -1 as a number)
+    Debug.Print "[" &amp; CStr(Empty) &amp; "]"
+End Sub</code></pre>
+  <pre class="out">0
+-1
+1
+1
+-1
+42
+1.5
+True
+-1
+[]</pre>
+  <div class="note note--warn">
+    <p><code>CStr(True)</code> is <code>"True"</code>, but <code>CInt(True)</code>
+    is <code>-1</code>. A Boolean always behaves as -1/0 in arithmetic, yet
+    <code>CStr</code> gives its <i>name</i>. That asymmetry surprises people.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_strcomp(), bi_cstr()</p>
+<div class="alias-group"><span class="alias" id="fn-join"></span><span class="alias" id="fn-rtrim"></span><span class="alias" id="fn-ltrim"></span><span class="alias" id="fn-asc"></span><span class="alias" id="fn-space"></span><span class="alias" id="fn-lcase"></span><span class="alias" id="fn-ucase"></span><span class="alias" id="fn-cstr"></span><span class="alias" id="fn-right"></span><span class="alias" id="fn-left"></span></div>
+</section>

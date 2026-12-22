@@ -1,0 +1,177 @@
+<!-- meta: group=Reference | name=Sandbox modes (--sandbox) | anchor=sandbox-modes -->
+
+<section class="ref" id="sandbox-modes">
+  <div class="ref__head">
+    <h3 class="ref__name">Sandbox modes — <code>--sandbox</code></h3>
+    <p class="ref__sig">vba-emulator [--sandbox off|<i>dir</i>] <i>file.vba</i> [<i>procedure</i>]</p>
+    <span class="badge badge--stmt">CLI</span>
+    <span class="badge badge--warn">security</span>
+  </div>
+
+  <p>By default the emulator <b>confines every file operation</b> to
+  <code>%TEMP%\vba_sandbox</code>. An absolute path outside it is rejected with
+  <code>Err 52</code>. This is the right default when you run code you did not
+  write.</p>
+
+  <p>But it also means a VBA program <b>cannot develop against real files</b>.
+  For that case there is <code>--sandbox off</code>: the interpreter gets
+  ordinary access to the file system, exactly like a normal program.</p>
+
+  <table>
+    <tr><th>Flag</th><th>Where file I/O goes</th><th>When to use</th></tr>
+    <tr>
+      <td><i>(none)</i></td>
+      <td><code>%TEMP%\vba_sandbox</code></td>
+      <td>default — running code you do not trust</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox &lt;dir&gt;</code></td>
+      <td>that directory only</td>
+      <td>one known data folder, nothing else</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox off</code></td>
+      <td>anywhere the process can reach</td>
+      <td>building your own application</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox=off</code></td>
+      <td>same as above (single token)</td>
+      <td>same</td>
+    </tr>
+  </table>
+
+  <h4>What changes between the modes</h4>
+  <table>
+    <tr><th>Behaviour</th><th>sandboxed (default)</th><th><code>--sandbox off</code></th></tr>
+    <tr>
+      <td><code>Open "file.txt"</code> (relative)</td>
+      <td>inside the sandbox</td>
+      <td>next to the <code>.vba</code> file</td>
+    </tr>
+    <tr>
+      <td>absolute path outside</td>
+      <td><code>Err 52</code></td>
+      <td>allowed</td>
+    </tr>
+    <tr>
+      <td><code>Environ("TEMP")</code></td>
+      <td><b>redirected</b> to the sandbox</td>
+      <td>the real <code>%TEMP%</code></td>
+    </tr>
+    <tr>
+      <td><code>ChDir</code></td>
+      <td>no-op</td>
+      <td>changes the current directory</td>
+    </tr>
+    <tr>
+      <td><code>CurDir()</code></td>
+      <td>the sandbox</td>
+      <td>the current directory</td>
+    </tr>
+    <tr>
+      <td><code>Kill</code>, <code>RmDir</code>, <code>FileCopy</code></td>
+      <td>inside the sandbox only</td>
+      <td>anywhere</td>
+    </tr>
+  </table>
+
+  <div class="note note--warn">
+    <p><b><code>Environ("TEMP")</code> differs on purpose.</b> In sandboxed mode
+    it returns the sandbox, not the real <code>%TEMP%</code>. Without that
+    redirection, ordinary code like
+    <code>Open Environ("TEMP") &amp; "\x.txt"</code> would build a path outside
+    the sandbox and fail with <code>Err 52</code> — the program would break for
+    a reason the user cannot see. Returning the real value in
+    <code>--sandbox off</code> mode keeps the meaning of <code>TEMP</code>
+    honest when nothing needs protecting.</p>
+  </div>
+
+  <div class="note note--err">
+    <p><b><code>--sandbox off</code> removes the protection.</b> The code you run
+    can read, overwrite and delete any file your user account can reach —
+    including <code>Kill "C:\important.docx"</code>. Use it only for code you
+    wrote or trust. There is no partial mode: it is sandboxed or it is not.</p>
+  </div>
+
+  <h4>Building a standalone application</h4>
+  <p>With <code>--sandbox off</code> the runtime is a complete VBA host: you can
+  keep data next to the script, read CSV, write reports, and run the whole thing
+  from a command line. No Excel, no <code>.xlsm</code>.</p>
+
+  <p>A program that builds its own input, processes it, and writes a report —
+  entirely from the command line, with no Excel anywhere:</p>
+
+  <pre><code>' app.vba — run with: vba-emulator --sandbox off app.vba Demo
+' (the same program runs sandboxed; the files then land in %TEMP%\vba_sandbox)
+Sub Demo()
+    Dim f As Long, line As String, total As Double
+    Dim n As Long
+
+    ' 1. produce some input next to the script
+    f = FreeFile
+    Open "sales.csv" For Output As #f
+    Print #f, "widget,10.25"
+    Print #f, "gadget,15.00"
+    Print #f, "doohickey,16.25"
+    Close #f
+
+    ' 2. read it back and total the second column
+    f = FreeFile
+    Open "sales.csv" For Input As #f      ' next to app.vba
+    Do While Not EOF(f)
+        Line Input #f, line
+        If line &lt;&gt; "" Then
+            total = total + Val(Split(line, ",")(1))
+            n = n + 1
+        End If
+    Loop
+    Close #f
+
+    ' 3. write the report
+    f = FreeFile
+    Open "report.txt" For Output As #f
+    Print #f, "rows: "; n
+    Print #f, "total: "; Format(total, "0.00")
+    Close #f
+
+    Debug.Print "wrote report.txt (" &amp; n &amp; " rows)"
+End Sub</code></pre>
+  <pre class="out">wrote report.txt (3 rows)</pre>
+
+  <p>Run it:</p>
+  <!-- no-verify: a shell session transcript, not VBA source -->
+  <pre><code>$ vba-emulator --sandbox off app.vba Demo
+wrote report.txt (3 rows)
+$ cat report.txt
+rows: 3
+total: 41.50</code></pre>
+
+  <h4>Choosing a directory instead of turning the sandbox off</h4>
+  <p>If your program only needs one folder, <code>--sandbox &lt;dir&gt;</code> is
+  strictly better: the code works, and a stray <code>..</code> or a wrong
+  absolute path still cannot leave it.</p>
+  <!-- no-verify: a shell command line, not VBA source -->
+  <pre><code>$ vba-emulator --sandbox ./data app.vba Main</code></pre>
+
+  <h4>From Rust</h4>
+  <p>The same three modes are available as constructors. The names are pinned
+  by <code>readme_sandbox_constructors</code> in <code>tests/readme_examples.rs</code>,
+  so they cannot drift from this page unnoticed.</p>
+  <!-- no-verify: Rust, compiled by readme_examples.rs, not by vba-emulator -->
+  <pre><code>use vba_emulator::Interp;
+
+let mut a = Interp::new();                    // %TEMP%\vba_sandbox
+let mut b = Interp::with_sandbox("./data");   // a chosen directory
+let mut c = Interp::unrestricted("./data");   // full access, start in ./data</code></pre>
+
+  <h4>Exit codes</h4>
+  <table>
+    <tr><th>Code</th><th>Meaning</th></tr>
+    <tr><td><code>0</code></td><td>ran successfully (or <code>--lint</code> found no errors)</td></tr>
+    <tr><td><code>1</code></td><td>parse or runtime error</td></tr>
+    <tr><td><code>2</code></td><td>bad usage: unknown option, <code>--sandbox</code> without a value, missing file argument</td></tr>
+  </table>
+
+  <p class="ref__src">src/main.rs &middot; parse_args(), Sandbox; src/files.rs &middot; FileTable::new()/unrestricted()/resolve()/ch_dir(); src/interp.rs &middot; Interp::with_sandbox()/unrestricted()</p>
+</section>

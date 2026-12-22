@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started — vba-emulator</title>
+<meta name="description" content="A step-by-step tutorial for vba-emulator: write VBA, run it outside Excel, and paste it back into Excel when it works.">
+<link rel="stylesheet" href="styles.css">
+<style>
+  /* Tutorial-only additions. Kept local so index.html is not affected. */
+  .tut { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem 6rem; }
+  .tut h1 { font-size: 1.9rem; letter-spacing: -0.02em; margin: 0 0 0.4rem; }
+  .tut__lede { font-size: 1.05rem; color: var(--fg-soft); margin: 0 0 2rem; }
+  .tut h2 {
+    font-size: 1.3rem;
+    margin: 3rem 0 0.8rem;
+    padding-top: 1.4rem;
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 1rem;
+  }
+  .tut h3 { font-size: 1.02rem; margin: 1.8rem 0 0.5rem; }
+  .tut__step {
+    display: inline-block;
+    min-width: 1.7rem;
+    padding: 0.05rem 0.45rem;
+    margin-right: 0.55rem;
+    border-radius: 5px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-align: center;
+    vertical-align: 0.1em;
+  }
+  .tut__toc {
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.9rem 1.2rem;
+    margin: 0 0 2rem;
+    font-size: 14px;
+  }
+  .tut__toc ol { margin: 0.3rem 0 0; padding-left: 1.3rem; }
+  .tut__toc li { margin: 0.12rem 0; }
+  .tut pre { margin: 0.6rem 0 0.9rem; }
+  .tut .try {
+    border-left: 3px solid var(--ok);
+    background: var(--bg-soft);
+    padding: 0.55rem 0.9rem;
+    border-radius: 0 6px 6px 0;
+    margin: 0.7rem 0 1rem;
+    font-size: 14px;
+  }
+  .tut .try p { margin: 0.2rem 0; }
+  .tut .try strong { color: var(--ok); }
+  .tut__back { display: inline-block; margin-bottom: 1.2rem; font-size: 13.5px; }
+  .tut pre.out::before { content: "OUTPUT"; }
+  .tut__trap {
+    border: 1px solid var(--err);
+    border-radius: 8px;
+    padding: 0.8rem 1rem;
+    margin: 1rem 0;
+    background: var(--bg-soft);
+  }
+  .tut__trap h4 { margin: 0 0 0.4rem; color: var(--err); font-size: 0.95rem; }
+</style>
+</head>
+<body>
+
+<main class="tut">
+
+  <a class="tut__back" href="index.html">&larr; back to the reference</a>
+
+  <h1>Getting started</h1>
+  <p class="tut__lede">Write VBA, run it in a terminal, and paste it into Excel
+  only when it actually works.</p>
+
+  <div class="tut__toc" id="contents">
+    <strong>On this page</strong>
+    <ol>
+      <li><a href="#why">Why this exists</a></li>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#first">Your first program</a></li>
+      <li><a href="#run">Running it, and what the options do</a></li>
+      <li><a href="#language">The language, step by step</a></li>
+      <li><a href="#errors">When something goes wrong</a></li>
+      <li><a href="#lint">Checking before you run</a></li>
+      <li><a href="#excel">Moving the code into Excel</a></li>
+      <li><a href="#ai">Using this with AI assistants</a></li>
+      <li><a href="#limits">What it cannot do</a></li>
+    </ol>
+  </div>
+
+  <!-- ================================================================== -->
+  <h2 id="why">1. Why this exists</h2>
+
+  <p>VBA has no standalone interpreter. To run ten lines of macro code you have
+  to open Excel, enable macros, write them into a module, run them, and read the
+  result out of the Immediate window. Every change means going back into that
+  editor — in a window on top of the workbook you are testing.</p>
+
+  <p>That is fine when you are editing a macro. It is painful when you are
+  <b>writing</b> one: you want to try a loop, see what <code>Int(-3.7)</code>
+  returns, check whether your <code>Mod</code> is off by one — five seconds of
+  thought, followed by a minute of clicking.</p>
+
+  <p><b>vba-emulator</b> runs VBA from a command line. No Excel, no workbook, no
+  clicking. You write a text file, run one command, and see
+  <code>Debug.Print</code> output in your terminal:</p>
+
+  <pre><code>$ vba-emulator hello.vba</code></pre>
+  <pre class="out">Hello from VBA, without Excel.</pre>
+
+  <p>When it works, the same file goes back into Excel unchanged — the emulator
+  is a test bench, not a replacement. It does not create macros.</p>
+
+  <div class="note note--warn">
+    <p><b>Be clear about what this is.</b> It executes the <i>language</i> —
+    variables, loops, functions, strings, dates, arrays, dictionaries, file I/O.
+    It does not have Excel's object model: no <code>Range</code> against a real
+    workbook, no charts, no UserForms. Section 10 lists the exact boundary.</p>
+  </div>
+
+  <!-- ================================================================== -->
+  <h2 id="install">2. Install</h2>
+
+  <p>You need <a href="https://rustup.rs">Rust</a>. Then:</p>
+
+  <pre><code>git clone &lt;your-fork-url&gt; vba-emulator
+cd vba-emulator
+cargo build --release</code></pre>
+
+  <p>The binary appears at <code>target/release/vba-emulator.exe</code> on
+  Windows, <code>target/release/vba-emulator</code> elsewhere. Put it on your
+  <code>PATH</code>, or call it by path — the examples below assume it is
+  callable as <code>vba-emulator</code>.</p>
+
+  <div class="try">
+    <p><strong>Check it works:</strong> <code>vba-emulator --help</code></p>
+  </div>
+
+  <pre><code>$ vba-emulator --help</code></pre>
+  <pre class="out">Usage: vba-emulator [options] &lt;file.vba&gt; [procedure]
+       vba-emulator --lint [--strict] &lt;file.vba&gt;    (check only)
+
+File system:
+  --sandbox           confine file I/O to %TEMP%\vba_sandbox (default)
+  --sandbox &lt;dir&gt;     confine file I/O to &lt;dir&gt;
+  --sandbox off       full file system access (standalone apps)
+
+Processes:
+  --allow-shell       let Shell/ShellWait run programs (default: off,
+                      they return 0 and run nothing)</pre>
+
+  <!-- ================================================================== -->
+  <h2 id="first">3. Your first program</h2>
+
+  <p>A VBA file is plain text. Create <code>hello.vba</code> anywhere:</p>
+
+  <pre><code>Sub Main()
+    Debug.Print "Hello from VBA, without Excel."
+End Sub</code></pre>
+
+  <p>Two things to notice, because they trip people up:</p>
+
+  <ul>
+    <li><b>The file extension is <code>.vba</code></b>, not <code>.bas</code>.
+    Both work, but the examples here use <code>.vba</code> so they are not
+    confused with real modules you may have exported from Excel.</li>
+    <li><b><code>Debug.Print</code> is your output.</b> In Excel it writes to the
+    Immediate window; here it writes to standard output. Every
+    <code>Debug.Print</code> becomes one line on your terminal.</li>
+  </ul>
+
+  <!-- ================================================================== -->
+  <h2 id="run">4. Running it, and what the options do</h2>
+
+  <h3>The basic form</h3>
+
+  <pre><code>$ vba-emulator hello.vba</code></pre>
+  <pre class="out">Hello from VBA, without Excel.</pre>
+
+  <p>With no procedure named, it runs <code>Main</code>. Name something that is
+  not there and it says so — it does not silently do nothing:</p>
+
+  <pre><code>$ vba-emulator hello.vba SomethingElse</code></pre>
+  <pre class="out">Runtime error: [Runtime] unknown procedure/function/object: SomethingElse</pre>
+
+  <p>A file that does not exist says that too:</p>
+
+  <pre><code>$ vba-emulator no_such_file.vba</code></pre>
+  <pre class="out">Cannot read no_such_file.vba: The system cannot find the file specified. (os error 2)</pre>
+
+  <h3>Calling a specific procedure</h3>
+
+  <pre><code>vba-emulator &lt;file.vba&gt; [procedure]</code></pre>
+
+  <p>Name any <code>Sub</code> or <code>Function</code> in the file. This is how
+  you test one function without running the whole module:</p>
+
+  <pre><code>$ vba-emulator examples/01-basics/hello.vba FizzBuzz</code></pre>
+  <pre class="out">FizzBuzz</pre>
+
+  <p>A <code>Function</code> that returns a value prints that value. A
+  <code>Sub</code> returns nothing, so only its <code>Debug.Print</code> lines
+  appear.</p>
+
+  <h3>The flags</h3>
+
+  <table>
+    <tr><th>Flag</th><th>What it does</th><th>When you need it</th></tr>
+    <tr>
+      <td><i>(none)</i></td>
+      <td>runs the procedure, prints output</td>
+      <td>always the default</td>
+    </tr>
+    <tr>
+      <td><code>--lint</code></td>
+      <td>checks the file, runs nothing</td>
+      <td>before running; catches what Excel would refuse to compile</td>
+    </tr>
+    <tr>
+      <td><code>--lint --strict</code></td>
+      <td>like <code>--lint</code>, but warnings are errors too</td>
+      <td>in a pre-commit check</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox &lt;dir&gt;</code></td>
+      <td>file I/O confined to that folder</td>
+      <td>a program that reads one data folder</td>
+    </tr>
+    <tr>
+      <td><code>--sandbox off</code></td>
+      <td>full file system access</td>
+      <td>a standalone program, not a test</td>
+    </tr>
+    <tr>
+      <td><code>--allow-shell</code></td>
+      <td><code>Shell</code> may start programs</td>
+      <td>your macro calls an external tool</td>
+    </tr>
+    <tr>
+      <td><code>--help</code></td>
+      <td>prints the usage above</td>
+      <td>when you forget a flag name</td>
+    </tr>
+  </table>
+
+  <div class="note">
+    <p><b>Why the two safety flags exist, in one sentence each.</b>
+    File I/O goes into <code>%TEMP%\vba_sandbox</code> by default so that code
+    you did not write cannot delete your files — <code>--sandbox off</code> is
+    how you say "this one is mine". <code>Shell</code> is off by default so that
+    a macro cannot run commands on your machine — <code>--allow-shell</code> is
+    how you say "I meant that". Neither flag implies the other.</p>
+  </div>
+
+  <h3>Exit codes</h3>
+
+  <table>
+    <tr><th>Code</th><th>Meaning</th></tr>
+    <tr><td><code>0</code></td><td>ran successfully (or <code>--lint</code> found nothing)</td></tr>
+    <tr><td><code>1</code></td><td>parse error, runtime error, or lint findings</td></tr>
+    <tr><td><code>2</code></td><td>bad usage: unknown flag, missing file argument</td></tr>
+  </table>
+
+  <p>That is all you need for a shell script or a CI step:</p>
+
+  <pre><code>vba-emulator --lint my.vba || exit 1</code></pre>
+
+  <!-- ================================================================== -->
+  <h2 id="language">5. The language, step by step</h2>
+
+  <p>Everything below is real VBA. Paste it into Excel and it behaves the same —
+  the emulator checks its output against Excel for each construct.</p>
+
+  <h3><span class="tut__step">5.1</span>Loop and function</h3>
+
+  <pre><code>Sub Main()
+    Dim i As Long
+    Dim total As Long
+    total = 0
+    For i = 1 To 10
+        total = total + i
+    Next i
+    Debug.Print "Sum 1..10 = "; total
+    Debug.Print "Doubled(21) = "; Doubled(21)
+End Sub
+
+Function Doubled(n As Long) As Long
+    Doubled = n * 2
+End Function</code></pre>
+  <pre class="out">Sum 1..10 = 55
+Doubled(21) = 42</pre>
+
+  <div class="try">
+    <p><strong>Try it:</strong> save as <code>loop.vba</code>, run it, then
+    change <code>1 To 10</code> to <code>100</code> and run again. The answer
+    should be 5050. Getting that wrong is exactly the kind of thing a
+    standalone run catches in a second.</p>
+  </div>
+
+  <h3><span class="tut__step">5.2</span>Conditions</h3>
+
+  <pre><code>Sub Main()
+    Dim n As Long
+    n = 15
+    If n Mod 15 = 0 Then
+        Debug.Print "FizzBuzz"
+    ElseIf n Mod 3 = 0 Then
+        Debug.Print "Fizz"
+    ElseIf n Mod 5 = 0 Then
+        Debug.Print "Buzz"
+    Else
+        Debug.Print CStr(n)
+    End If
+End Sub</code></pre>
+  <pre class="out">FizzBuzz</pre>
+
+  <h3><span class="tut__step">5.3</span>Arrays</h3>
+
+  <pre><code>Sub Main()
+    Dim names(1 To 3) As String
+    Dim i As Long
+    names(1) = "Ada"
+    names(2) = "Grace"
+    names(3) = "Alan"
+    For i = LBound(names) To UBound(names)
+        Debug.Print i &amp; ": " &amp; names(i)
+    Next i
+End Sub</code></pre>
+  <pre class="out">1: Ada
+2: Grace
+3: Alan</pre>
+
+  <p><code>LBound</code>/<code>UBound</code> rather than a hard-coded
+  <code>1 To 3</code> — the loop then survives a change to the array size.</p>
+
+  <h3><span class="tut__step">5.4</span>Dictionary — the workhorse of real macros</h3>
+
+  <pre><code>Sub Main()
+    Dim d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    d("apple") = 3
+    d("pear") = 5
+    Debug.Print "apple = " &amp; d("apple")
+    Debug.Print "count = " &amp; d.Count
+End Sub</code></pre>
+  <pre class="out">apple = 3
+count = 2</pre>
+
+  <p>If you have written macros for a living, this is the construct you have
+  used most. It works here, including the <code>d(key) = value</code> and
+  <code>d(key)(inner)</code> forms that real code relies on.</p>
+
+  <h3><span class="tut__step">5.5</span>Error handling</h3>
+
+  <pre><code>Sub Main()
+    On Error Resume Next
+    Dim x As Long
+    x = 1 / 0
+    Debug.Print "caught err "; Err.Number
+    On Error GoTo 0
+    Debug.Print "still running"
+End Sub</code></pre>
+  <pre class="out">caught err 11
+still running</pre>
+
+  <p><code>Err.Number</code> is 11 for a division by zero, exactly as in Excel.
+  Without <code>On Error Resume Next</code> the program stops and the terminal
+  shows the error — see the next section.</p>
+
+  <!-- ================================================================== -->
+  <h2 id="errors">6. When something goes wrong</h2>
+
+  <p>There are two kinds of failure, and they read differently. Learning to
+  tell them apart saves time.</p>
+
+  <h3>Parse errors — the file is not valid VBA</h3>
+
+  <pre><code>Sub Main()
+    Debug.Print (1 +
+End Sub</code></pre>
+  <pre class="out">Parse error: [Parse] unexpected token in expression: Newline (pos 11)</pre>
+
+  <p>Nothing ran. The file could not be understood, so there is no output at all.
+  Excel would refuse to compile this too.</p>
+
+  <h3>Runtime errors — the code was understood, then failed</h3>
+
+  <pre><code>Sub Main()
+    Debug.Print 1 / 0
+End Sub</code></pre>
+  <pre class="out">Runtime error: [Runtime] division by zero</pre>
+
+  <p>Anything printed <i>before</i> the failure still appears. That is useful:
+  you can see how far the program got.</p>
+
+  <div class="tut__trap">
+    <h4>The trap that shows why this tool exists</h4>
+    <p>Seven results that surprise almost everyone the first time:</p>
+    <pre><code>Debug.Print Int(-3.7)      ' -4   floors
+Debug.Print Fix(-3.7)      ' -3   truncates toward zero
+Debug.Print CInt(2.5)      '  2   banker's rounding: to the EVEN number
+Debug.Print CInt(3.5)      '  4
+Debug.Print 7 \ 2          '  3
+Debug.Print -7 \ 2         ' -3   truncates, does NOT floor
+Debug.Print -7 Mod 3       ' -1   sign follows the DIVIDEND</code></pre>
+    <p>Every one of these is a real bug in real macros. In Excel you find out by
+    noticing a wrong number in a cell three weeks later. Here you find out in one
+    second, before the code reaches a workbook.</p>
+  </div>
+
+  <!-- ================================================================== -->
+  <h2 id="lint">7. Checking before you run</h2>
+
+  <pre><code>$ vba-emulator --lint examples/01-basics/hello.vba</code></pre>
+  <pre class="out">OK: no issues found</pre>
+
+  <p>Now a file with a bug Excel would refuse to compile:</p>
+
+  <pre><code>Option Explicit
+
+Sub Main()
+    x = 1
+End Sub</code></pre>
+  <pre class="out">ERROR L2: undeclared variable `x` in `Main` (module has `Option Explicit`) - Excel says "Variable not defined". Add `Dim x As ...`.</pre>
+
+  <p>Note the message: it names the rule (<code>L2</code>), the variable, the
+  procedure, and <b>what Excel would say</b>. The point of <code>--lint</code>
+  is not to be a second opinion — it is to say "Excel will reject this" before
+  you paste it.</p>
+
+  <div class="try">
+    <p><strong>Habit worth forming:</strong> lint first, then run. If lint
+    complains, running will not help.</p>
+    <p><code>vba-emulator --lint my.vba &amp;&amp; vba-emulator my.vba</code></p>
+  </div>
+
+  <!-- ================================================================== -->
+  <h2 id="excel">8. Moving the code into Excel</h2>
+
+  <p>The emulator does not export <code>.xlsm</code> files, and does not need
+  to: the code you tested <i>is</i> the code you paste.</p>
+
+  <h3>The steps</h3>
+
+  <ol>
+    <li>In Excel: <b>Alt+F11</b> opens the VBA editor.</li>
+    <li><b>Insert &rarr; Module</b>. A blank module appears.</li>
+    <li>Open your <code>.vba</code> file in any text editor, select all, copy.</li>
+    <li>Paste into the module.</li>
+    <li>Put the cursor inside <code>Sub Main</code> and press <b>F5</b>.</li>
+    <li>View &rarr; Immediate Window (<b>Ctrl+G</b>) shows your
+    <code>Debug.Print</code> output — the same lines you saw in the
+    terminal.</li>
+  </ol>
+
+  <div class="note">
+    <p><b>Excel's macro security must allow it.</b> If nothing happens when you
+    press F5, the workbook is probably in a folder Excel treats as untrusted.
+    Either save it as <code>.xlsm</code> and enable macros, or add the folder
+    under <b>File &rarr; Options &rarr; Trust Center &rarr; Trusted
+    Locations</b>. This trips up more people than any code problem.</p>
+  </div>
+
+  <h3>What to watch for on the way in</h3>
+
+  <table>
+    <tr><th>If Excel complains</th><th>Usually because</th></tr>
+    <tr>
+      <td>"Variable not defined"</td>
+      <td>the module has <code>Option Explicit</code> and a variable lacks
+      <code>Dim</code> — <code>--lint</code> catches this as <code>L2</code></td>
+    </tr>
+    <tr>
+      <td>the macro runs but prints nothing</td>
+      <td>the Immediate Window is closed, or you ran the wrong procedure</td>
+    </tr>
+    <tr>
+      <td>a function "is not defined"</td>
+      <td>same name in two modules, or a <code>Private</code> declaration —
+      Excel is stricter about scope than people expect</td>
+    </tr>
+    <tr>
+      <td>everything runs, but the numbers are wrong</td>
+      <td>that is what the emulator already told you; re-run it and compare the
+      output you expected with what you got</td>
+    </tr>
+  </table>
+
+  <div class="note note--warn">
+    <p><b>Keep one source of truth.</b> If you edit both in Excel and in the
+    text file, they drift. Pick one: either the <code>.vba</code> file is the
+    original and Excel is a paste target, or Excel is the original and you
+    re-extract. Mixing both is how two versions of the same macro end up
+    fighting.</p>
+  </div>
+
+  <h3>What still needs Excel</h3>
+
+  <p>Everything that touches the workbook: <code>Range</code>,
+  <code>Worksheets</code>, cells, charts. Write and test the <i>logic</i> here,
+  then add the workbook lines and test those in Excel. Most macro bugs live in
+  the logic, not in the cell addresses.</p>
+
+  <!-- ================================================================== -->
+  <h2 id="ai">9. Using this with AI assistants</h2>
+
+  <p>This is, in practice, the strongest use of a standalone VBA interpreter.
+  An AI assistant writing VBA has no way to run it — it guesses, and Excel's
+  rules (banker's rounding, <code>Mod</code> with negative numbers,
+  <code>Int</code> vs <code>Fix</code>, bitwise <code>Not</code>) are exactly
+  where guessing goes wrong. Here the model can run the code and read the
+  result.</p>
+
+  <h3>Give the assistant a loop it can close</h3>
+
+  <p>The pattern that works:</p>
+
+  <pre><code># write
+&lt;your code&gt;
+
+# check what Excel would reject
+vba-emulator --lint attempt.vba
+
+# run it
+vba-emulator attempt.vba
+
+# read the output, compare with what you expected
+
+# fix, repeat</code></pre>
+
+  <p>Ask for the loop explicitly: <em>"write the VBA, then run
+  <code>vba-emulator --lint</code> and <code>vba-emulator</code> on it, show me
+  the actual output, and fix whatever does not match."</em> Without that
+  instruction the model will hand you code it never ran.</p>
+
+  <h3>Seven things that make the difference</h3>
+
+  <table>
+    <tr><th>Do this</th><th>Why</th></tr>
+    <tr>
+      <td><b>Put the expected output in the prompt</b></td>
+      <td>"should print 55" turns "looks plausible" into "passes or fails".
+      Without it the model has nothing to compare against.</td>
+    </tr>
+    <tr>
+      <td><b>Ask for one <code>Debug.Print</code> per fact</b></td>
+      <td>A single value on a line is checkable. A sentence containing the value
+      is not.</td>
+    </tr>
+    <tr>
+      <td><b>Have it run <code>--lint</code>, not just the program</b></td>
+      <td>The program can run and still be code Excel rejects. Lint catches that
+      gap.</td>
+    </tr>
+    <tr>
+      <td><b>Keep each file small</b></td>
+      <td>One procedure per question. When a run fails, a 20-line file shows you
+      which line; a 600-line file does not.</td>
+    </tr>
+    <tr>
+      <td><b>Paste the real error text back</b></td>
+      <td><code>Runtime error: [Runtime] division by zero</code> is a fact.
+      "It didn't work" is not, and the model invents a cause.</td>
+    </tr>
+    <tr>
+      <td><b>Test the traps on purpose</b></td>
+      <td>Ask it to print <code>Int(-3.7)</code>, <code>Fix(-3.7)</code>,
+      <code>CInt(2.5)</code>, <code>-7 Mod 3</code>. Models get these wrong
+      often; the emulator gets them right, so the mismatch is visible.</td>
+    </tr>
+    <tr>
+      <td><b>Make it prove the fix</b></td>
+      <td>"Re-run and show the new output" — not "I fixed it". A model that
+      cannot show the output did not run the code.</td>
+    </tr>
+  </table>
+
+  <h3>A prompt you can copy</h3>
+
+  <p>Fill in the blanks and send it:</p>
+
+  <pre><code>Write VBA for this task:
+
+    &lt;describe the task&gt;
+
+Rules:
+  - One Sub Main, plus helper Functions as needed.
+  - Print each result with a separate Debug.Print, one value per line.
+  - Do not use Excel objects (Range, Cells, Sheets) - this must run
+    outside Excel.
+
+Expected output:
+
+    &lt;the exact lines you want to see&gt;
+
+Then run:
+
+    vba-emulator --lint attempt.vba
+    vba-emulator attempt.vba
+
+Show me the real output of both commands. If the output does not match
+what I listed, fix the code and run again. Do not tell me it works
+without showing the output.</code></pre>
+
+  <div class="note note--warn">
+    <p><b>Watch for invented test results.</b> An assistant may show "output"
+    that it composed rather than ran. Ask for the command and its output
+    together; if you have the file, run it yourself once. The <code>--lint</code>
+    line is the tell — a made-up run usually omits it.</p>
+  </div>
+
+  <h3>A worked example</h3>
+
+  <p>Ask for: <em>"count how many words in a sentence are longer than 4
+  characters, and print each one"</em>.</p>
+
+  <p>A model that cannot run code gives you a <code>Split</code> loop and
+  something wrong with the array bounds. With the loop above, you get:</p>
+
+  <pre><code>Sub Main()
+    Dim words As Variant
+    Dim i As Long
+    Dim longCount As Long
+    words = Split("the quick brown fox jumps", " ")
+    For i = LBound(words) To UBound(words)
+        If Len(words(i)) &gt; 4 Then
+            Debug.Print words(i)
+            longCount = longCount + 1
+        End If
+    Next i
+    Debug.Print "long words: "; longCount
+End Sub</code></pre>
+  <pre class="out">quick
+brown
+jumps
+long words: 3</pre>
+
+  <p>The point is not that the model wrote it — it is that the model ran it and
+  the four lines above are the proof. If <code>Ubound</code> had a typo, or
+  <code>Split</code> used the wrong separator, you would see it here instead of
+  in a cell.</p>
+
+  <h3>What the assistant still cannot check for you</h3>
+
+  <p>Excel-only things: whether <code>Range("A1").Value</code> is the right
+  cell, whether the sheet name exists, whether the macro fires on the event you
+  expect. The emulator has no workbook. Those parts you still test in Excel —
+  but by then the language logic underneath is already proven, and that is where
+  most bugs live.</p>
+
+  <!-- ================================================================== -->
+  <h2 id="limits">10. What it cannot do</h2>
+
+  <p>Knowing the boundary saves hours of confusion.</p>
+
+  <table>
+    <tr><th>Works</th><th>Does not work</th></tr>
+    <tr>
+      <td>variables, looping, <code>If</code>/<code>Select Case</code></td>
+      <td>Excel object model: <code>Range</code>, <code>Cells</code>,
+      <code>Worksheets</code> against a real workbook</td>
+    </tr>
+    <tr>
+      <td>strings, dates, arrays, dictionaries, collections</td>
+      <td>charts, shapes, UserForms, event handlers</td>
+    </tr>
+    <tr>
+      <td>classes, <code>Type</code>, <code>Enum</code></td>
+      <td><code>WorksheetFunction.*</code></td>
+    </tr>
+    <tr>
+      <td>file I/O (<code>Open</code>, <code>Print #</code>, <code>Input #</code>)</td>
+      <td><code>GoSub</code>/<code>Return</code>, the VBA debugger</td>
+    </tr>
+    <tr>
+      <td><code>Shell</code> (with <code>--allow-shell</code>)</td>
+      <td>treating a real <code>.xlsm</code> as a live workbook — extracting its
+      modules is a separate tool</td>
+    </tr>
+  </table>
+
+  <p>A useful rule: <b>if your macro can be tested with numbers and strings
+  alone, the emulator can test it</b>. The part that touches the workbook still
+  needs Excel.</p>
+
+  <p>Two known differences from Excel, both deliberate and documented:</p>
+
+  <ul>
+    <li><code>TypeName(5)</code> returns <code>Long</code>; Excel says
+    <code>Integer</code>. <code>Long</code> is what every VBA expert recommends
+    anyway — <code>Integer</code> is 16-bit and overflows past 32767.</li>
+    <li>Arithmetic widens: <code>TypeName(2 + 3)</code> is <code>Double</code>
+    here. No real code compares <code>TypeName(a + b)</code>, so this stays a
+    documented difference rather than a rushed fix.</li>
+  </ul>
+
+  <hr style="margin:2.5rem 0;border:none;border-top:1px solid var(--border)">
+
+  <p><b>Where to go next</b></p>
+  <ul>
+    <li><a href="index.html">The full reference</a> — every function, statement,
+    operator and constant, each with a runnable example.</li>
+    <li><a href="index.html#sandbox-modes">Sandbox modes</a> — what
+    <code>--sandbox</code> changes, and how to write a standalone program.</li>
+    <li><a href="index.html#shell">Shell</a> — running external programs from
+    VBA.</li>
+    <li><code>examples/</code> in the repository — every example there is run by
+    the test suite, so none of them are stale.</li>
+  </ul>
+
+  <a class="tut__back" href="index.html">&larr; back to the reference</a>
+
+</main>
+
+</body>
+</html>

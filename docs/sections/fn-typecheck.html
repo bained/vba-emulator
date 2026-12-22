@@ -1,0 +1,176 @@
+<!-- meta: group=Functions | name=IsArray IsDate IsEmpty IsNull | anchor=fn-istype -->
+<section class="ref" id="fn-istype">
+  <div class="ref__head">
+    <h3 class="ref__name">IsArray · IsDate · IsEmpty · IsNull · IsNumeric · IsObject · IsError · IsMissing</h3>
+    <p class="ref__sig">Is<i>Type</i>(expr)</p>
+    <span class="badge badge--ret">Boolean</span>
+  </div>
+  <p>Type tests. They never raise an error and never convert — they only answer a
+  yes/no question.</p>
+  <table>
+    <tr><th>Function</th><th>True when</th></tr>
+    <tr><td><code>IsArray</code></td><td>the value is an array</td></tr>
+    <tr><td><code>IsDate</code></td><td>the value can be read as a date</td></tr>
+    <tr><td><code>IsEmpty</code></td><td>the <code>Variant</code> was never assigned</td></tr>
+    <tr><td><code>IsNull</code></td><td>the value is <code>Null</code></td></tr>
+    <tr><td><code>IsNumeric</code></td><td>the value can be read as a number</td></tr>
+    <tr><td><code>IsObject</code></td><td>the value is an object reference</td></tr>
+    <tr><td><code>IsError</code></td><td>the value is an error value</td></tr>
+    <tr><td><code>IsMissing</code></td><td>an <code>Optional Variant</code> argument was not passed</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim v As Variant, d As Object, a As Variant
+    Set d = CreateObject("Scripting.Dictionary")
+    a = Array(1, 2)
+
+    Debug.Print IsEmpty(v)            ' True - never assigned
+    Debug.Print IsArray(a)            ' True
+    Debug.Print IsObject(d)           ' True
+    Debug.Print IsNull(Null)          ' True
+    Debug.Print IsNull(v)             ' False - Empty is NOT Null
+    Debug.Print IsNumeric(42)         ' True
+    Debug.Print IsNumeric("42")       ' True - the string parses
+    Debug.Print IsNumeric("abc")      ' False
+    Debug.Print IsDate("2024-01-15")  ' True
+    Debug.Print IsDate("hello")       ' False
+    Debug.Print IsArray(42)           ' False
+    Debug.Print IsObject(42)          ' False
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True
+False
+True
+True
+False
+True
+False
+False
+False</pre>
+  <div class="note note--warn">
+    <p><b><code>Empty</code> and <code>Null</code> are different.</b>
+    <code>IsEmpty(x)</code> means "never assigned"; <code>IsNull(x)</code> means
+    "explicitly Null". A freshly <code>Dim</code>ed Variant is <code>Empty</code>,
+    not <code>Null</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_isarray(), bi_isdate(), bi_isempty(), bi_isnull(), bi_isnumeric(), bi_isobject(), bi_iserror(), bi_ismissing()</p>
+</section>
+
+<!-- meta: group=Functions | name=TypeName and VarType | anchor=fn-typename -->
+<section class="ref" id="fn-typename">
+  <div class="ref__head">
+    <h3 class="ref__name">TypeName · VarType</h3>
+    <p class="ref__sig">TypeName(expr) · VarType(expr)</p>
+    <span class="badge badge--ret">String / Integer</span>
+  </div>
+  <p><code>TypeName</code> is the readable type name; <code>VarType</code> is the
+  numeric code (see the <a href="#const-all">vb* constants</a>). Both are useful
+  in error messages.</p>
+  <pre><code>Sub Demo()
+    Debug.Print TypeName(42)
+    Debug.Print TypeName(1.5)
+    Debug.Print TypeName("abc")
+    Debug.Print TypeName(True)
+    Debug.Print TypeName(Empty)
+    Debug.Print TypeName(Null)
+    Debug.Print TypeName(Array(1, 2))
+    Debug.Print VarType(42)
+    Debug.Print VarType("abc")
+    Debug.Print VarType(Array(1, 2))
+End Sub</code></pre>
+  <pre class="out">Long
+Double
+String
+Boolean
+Empty
+Null
+Variant()
+3
+8
+8204</pre>
+  <div class="note">
+    <p><code>TypeName</code> of an array is its element type plus
+    <code>()</code> — <code>"Variant()"</code> for <code>Array(1, 2)</code>,
+    <code>"Long()"</code> for <code>Dim a(1 To 3) As Long</code>.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_typename(), bi_vartype()</p>
+</section>
+
+<!-- meta: group=Functions | name=IIf | anchor=fn-iif -->
+<section class="ref" id="fn-iif">
+  <div class="ref__head">
+    <h3 class="ref__name">IIf</h3>
+    <p class="ref__sig">IIf(condition, true_part, false_part)</p>
+    <span class="badge badge--ret">Variant</span>
+    <span class="badge badge--warn">both sides are evaluated</span>
+  </div>
+  <p>Inline conditional. <b>Both branches are always evaluated</b> before the
+  choice is made — that is VBA, and it means <code>IIf(x &lt;&gt; 0, 1 / x, 0)</code>
+  still divides by zero.</p>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    n = 7
+    Debug.Print IIf(n &gt; 5, "big", "small")
+    Debug.Print IIf(n &gt; 10, "big", "small")
+    Debug.Print IIf(True, 1, 2)
+    Debug.Print IIf(False, 1, 2)
+    ' the usual use: avoid printing "False"
+    Debug.Print IIf(n Mod 2 = 0, "even", "odd")
+End Sub</code></pre>
+  <pre class="out">big
+small
+1
+2
+odd</pre>
+  <div class="note note--err">
+    <p><b><code>IIf(x &lt;&gt; 0, 1 / x, 0)</code> raises a divide-by-zero error</b>,
+    because <code>1 / x</code> is computed even when <code>x</code> is 0. Use an
+    <code>If</code> block instead.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_iif()</p>
+</section>
+
+<!-- meta: group=Functions | name=Array LBound UBound | anchor=fn-array -->
+<section class="ref" id="fn-array">
+  <div class="ref__head">
+    <h3 class="ref__name">Array · LBound · UBound</h3>
+    <p class="ref__sig">Array(a, b, c) · LBound(arr [, dim]) · UBound(arr [, dim])</p>
+    <span class="badge badge--ret">Variant() / Long</span>
+  </div>
+  <p><code>Array</code> builds a <b>0-based</b> array from its arguments.
+  <code>LBound</code>/<code>UBound</code> give the bounds of a dimension —
+  <b>always use them</b> instead of hard-coded indices.</p>
+  <pre><code>Sub Demo()
+    Dim a As Variant
+    a = Array(10, 20, 30)
+    Debug.Print LBound(a)                   ' 0
+    Debug.Print UBound(a)                   ' 2
+    Debug.Print UBound(a) - LBound(a) + 1   ' length = 3
+    Debug.Print a(0) &amp; "|" &amp; a(2)
+
+    ' a 1-based Dim array has different bounds
+    Dim b(1 To 5) As Long
+    Debug.Print LBound(b) &amp; ".." &amp; UBound(b)
+
+    ' 2D: bounds per dimension
+    Dim c(1 To 3, 1 To 4) As Long
+    Debug.Print LBound(c, 1) &amp; ".." &amp; UBound(c, 1)
+    Debug.Print LBound(c, 2) &amp; ".." &amp; UBound(c, 2)
+End Sub</code></pre>
+  <pre class="out">0
+2
+3
+10|30
+1..5
+1..3
+1..4</pre>
+  <div class="note note--warn">
+    <p><b>Three different index bases in one language:</b>
+    <code>Array</code>/<code>Split</code> → 0-based; <code>Dim a(3)</code> →
+    0-based; <code>Dim a(1 To 3)</code> → 1-based. Always ask
+    <code>LBound</code> instead of assuming.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_array(), bi_lbound(), bi_ubound()</p>
+<div class="alias-group"><span class="alias" id="fn-isarray"></span><span class="alias" id="fn-isdate"></span><span class="alias" id="fn-isempty"></span><span class="alias" id="fn-iserror"></span><span class="alias" id="fn-ismissing"></span><span class="alias" id="fn-isnull"></span><span class="alias" id="fn-isnumeric"></span><span class="alias" id="fn-isobject"></span><span class="alias" id="fn-vartype"></span><span class="alias" id="fn-lbound"></span><span class="alias" id="fn-ubound"></span></div>
+</section>

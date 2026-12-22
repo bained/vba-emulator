@@ -1,0 +1,78 @@
+<!-- meta: group=Functions | name=Rnd and Randomize | anchor=fn-rnd -->
+<section class="ref" id="fn-rnd">
+  <div class="ref__head">
+    <h3 class="ref__name">Rnd · Randomize</h3>
+    <p class="ref__sig">Rnd([number]) &nbsp;·&nbsp; Randomize([number])</p>
+    <span class="badge badge--ret">Single</span>
+    <span class="badge badge--warn">stateful</span>
+  </div>
+  <p><code>Rnd</code> returns a random <code>Single</code> in <code>[0, 1)</code>.
+  The argument selects the behaviour:</p>
+  <table>
+    <tr><th>Argument</th><th>Behaviour</th></tr>
+    <tr><td><code>Rnd</code> / <code>Rnd(1)</code></td><td>next number in the sequence</td></tr>
+    <tr><td><code>Rnd(0)</code></td><td>repeats the <b>previous</b> number</td></tr>
+    <tr><td><code>Rnd(&lt; 0)</code></td><td>same number every time (fixed seed)</td></tr>
+  </table>
+  <p><code>Randomize</code> reseeds the generator — call it once at the start
+  when you do not want a repeatable sequence.</p>
+  <pre><code>Sub Demo()
+    ' Rnd(&lt;0) — fixed seed, so the same number every time
+    Debug.Print (Rnd(-1) = Rnd(-1))
+    ' Rnd(0) repeats the previous value
+    Dim a As Double
+    a = Rnd
+    Debug.Print (Rnd(0) = a)
+    ' Randomize(n) makes the sequence reproducible
+    Randomize 42
+    Dim x As Double
+    x = Rnd
+    Randomize 42
+    Debug.Print (Rnd = x)
+    ' the value is always inside [0, 1)
+    Dim i As Long
+    Dim v As Double
+    Dim ok As Boolean
+    ok = True
+    For i = 1 To 200
+        v = Rnd
+        If v &lt; 0 Or v &gt;= 1 Then ok = False
+    Next
+    Debug.Print ok
+End Sub</code></pre>
+  <pre class="out">True
+True
+True
+True</pre>
+  <div class="note note--warn">
+    <p><b>Calls without parentheses work too:</b> <code>x = Rnd</code> is the same
+    as <code>x = Rnd()</code>. This matters because VBA code written by hand
+    usually omits them.</p>
+  </div>
+  <div class="note note--warn">
+    <p><b>Not cryptographically secure.</b> Use <code>Rnd</code> for tests and
+    dice, never for passwords or tokens.</p>
+  </div>
+  <p class="ref__src">src/builtins.rs &middot; bi_rnd(), bi_randomize()</p>
+</section>
+
+<!-- meta: group=Functions | name=Beep and DoEvents | anchor=fn-beep -->
+<section class="ref" id="fn-beep">
+  <div class="ref__head">
+    <h3 class="ref__name">Beep · DoEvents</h3>
+    <p class="ref__sig">Beep &nbsp;·&nbsp; DoEvents</p>
+    <span class="badge badge--ret">no-op</span>
+    <span class="badge badge--warn">no return value</span>
+  </div>
+  <p>Both exist for real-world code that calls them; neither does anything
+  visible here. <code>Beep</code> would sound a tone, <code>DoEvents</code> would
+  let the UI repaint — there is no UI in a headless run.</p>
+  <pre><code>Sub Demo()
+    Beep
+    DoEvents
+    Debug.Print "both are safe to call"
+End Sub</code></pre>
+  <pre class="out">both are safe to call</pre>
+  <p class="ref__src">src/builtins.rs &middot; bi_beep(), bi_doevents()</p>
+<div class="alias-group"><span class="alias" id="fn-randomize"></span><span class="alias" id="fn-doevents"></span></div>
+</section>

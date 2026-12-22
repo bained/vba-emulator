@@ -1,0 +1,167 @@
+<!-- meta: group=Statements | name=Do ... Loop | anchor=stmt-do-loop -->
+<section class="ref" id="stmt-do-loop">
+  <div class="ref__head">
+    <h3 class="ref__name">Do … Loop</h3>
+    <p class="ref__sig">Do [{While|Until} <i>cond</i>] … Loop [{While|Until} <i>cond</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Four shapes. The condition can be checked <b>before</b> the body
+  (<code>Do While … Loop</code>) or <b>after</b> it (<code>Do … Loop While</code>),
+  and it can be negated with <code>Until</code>.</p>
+  <table>
+    <tr><th>Form</th><th>Body runs</th><th>Condition checked</th></tr>
+    <tr><td><code>Do While c … Loop</code></td><td>while c is true</td><td>before</td></tr>
+    <tr><td><code>Do Until c … Loop</code></td><td>until c becomes true</td><td>before</td></tr>
+    <tr><td><code>Do … Loop While c</code></td><td>at least once</td><td>after</td></tr>
+    <tr><td><code>Do … Loop Until c</code></td><td>at least once</td><td>after</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim i As Long
+
+    ' condition first
+    i = 0
+    Do While i &lt; 3
+        i = i + 1
+    Loop
+    Debug.Print i                 ' 3
+
+    ' Do Until is the negation
+    i = 0
+    Do Until i = 3
+        i = i + 1
+    Loop
+    Debug.Print i                 ' 3
+
+    ' condition last → body runs at least once, even when already false
+    i = 10
+    Do
+        i = i + 1
+    Loop While i &lt; 5
+    Debug.Print i                 ' 11
+
+    ' Exit Do leaves immediately
+    i = 0
+    Do While True
+        i = i + 1
+        If i = 4 Then Exit Do
+    Loop
+    Debug.Print i                 ' 4
+End Sub</code></pre>
+  <pre class="out">3
+3
+11
+4</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_do()</p>
+</section>
+
+<!-- meta: group=Statements | name=While ... Wend | anchor=stmt-while -->
+<section class="ref" id="stmt-while">
+  <div class="ref__head">
+    <h3 class="ref__name">While … Wend</h3>
+    <p class="ref__sig">While <i>cond</i> … Wend</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>The pre-VBA loop, kept because old macro code still uses it. It is exactly
+  equivalent to <code>Do While cond … Loop</code>. <b>There is no <code>Exit</code></b>
+  — to break out early you must use <code>GoTo</code> or convert to <code>Do</code>.</p>
+  <pre><code>Sub Demo()
+    Dim i As Long
+    Dim s As String
+    i = 1
+    While i &lt;= 3
+        s = s &amp; i
+        i = i + 1
+    Wend
+    Debug.Print s                 ' 123
+End Sub</code></pre>
+  <pre class="out">123</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_while()</p>
+</section>
+
+<!-- meta: group=Statements | name=With ... End With | anchor=stmt-with -->
+<section class="ref" id="stmt-with">
+  <div class="ref__head">
+    <h3 class="ref__name">With … End With</h3>
+    <p class="ref__sig">With <i>expr</i> … End With</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Evaluates the target <b>once</b> and runs every <code>.member</code> inside
+  against it. Works on any expression, not just a variable name. With-blocks can
+  be nested; an inner block shadows an outer one.</p>
+  <pre><code>Sub Demo()
+    Dim d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+
+    With d
+        .Add "name", "Ada"            ' method WITHOUT parentheses
+        .Add "year", 1815
+        Debug.Print .Count            ' property without parentheses
+        Debug.Print .Item("name")     ' method WITH parentheses
+        Debug.Print .Item("year")
+    End With
+
+    ' With over an expression, not just a variable name
+    With CreateObject("Scripting.Dictionary")
+        .Add "k", "v"
+        Debug.Print .Item("k")
+    End With
+
+    ' the values really were stored in the dictionary
+    Debug.Print d("name")
+End Sub</code></pre>
+  <pre class="out">2
+Ada
+1815
+v
+Ada</pre>
+  <div class="note note--warn">
+    <p><b>Both call forms work:</b> <code>.Add "k", "v"</code> (no parentheses)
+    and <code>.Item("k")</code> (with parentheses). A method that does not exist
+    is an error, not a silent no-op — a typo inside <code>With</code> fails
+    loudly.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_with()</p>
+</section>
+
+<!-- meta: group=Statements | name=Exit | anchor=stmt-exit -->
+<section class="ref" id="stmt-exit">
+  <div class="ref__head">
+    <h3 class="ref__name">Exit</h3>
+    <p class="ref__sig">Exit {Sub | Function | Property | For | Do}</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Leaves the innermost enclosing construct immediately.</p>
+  <table>
+    <tr><th>Form</th><th>Leaves</th></tr>
+    <tr><td><code>Exit Sub</code></td><td>the whole procedure</td></tr>
+    <tr><td><code>Exit Function</code></td><td>the whole function (returns its current value)</td></tr>
+    <tr><td><code>Exit For</code></td><td>the innermost <code>For</code> / <code>For Each</code></td></tr>
+    <tr><td><code>Exit Do</code></td><td>the innermost <code>Do</code> loop</td></tr>
+  </table>
+  <pre><code>Function FirstMatch(a As Variant, target As Variant) As Long
+    Dim i As Long
+    For i = LBound(a) To UBound(a)
+        If a(i) = target Then
+            FirstMatch = i
+            Exit Function        ' early return — leaves the function
+        End If
+    Next
+    FirstMatch = -1
+End Function
+
+Sub Demo()
+    Debug.Print FirstMatch(Array(5, 6, 7), 6)    ' 1
+    Debug.Print FirstMatch(Array(5, 6, 7), 9)    ' -1
+
+    ' Exit Sub stops the procedure
+    Dim i As Long
+    For i = 1 To 10
+        If i = 3 Then Exit For
+    Next
+    Debug.Print i                                ' 3
+End Sub</code></pre>
+  <pre class="out">1
+-1
+3</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_exit()</p>
+</section>

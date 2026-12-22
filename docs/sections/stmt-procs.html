@@ -1,0 +1,121 @@
+<!-- meta: group=Statements | name=Procedure (Sub/Function) | anchor=stmt-procedure -->
+<section class="ref" id="stmt-procedure">
+  <div class="ref__head">
+    <h3 class="ref__name">Sub / Function</h3>
+    <p class="ref__sig">[Public|Private] Sub <i>name</i>(<i>params</i>) … End Sub</p>
+    <p class="ref__sig">[Public|Private] Function <i>name</i>(<i>params</i>) As <i>type</i> … End Function</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>A <code>Sub</code> performs an action; a <code>Function</code> returns a
+  value through <b>its own name</b> (not <code>Return</code>). Parameters can be
+  <code>Optional</code> with a default, <code>ByVal</code>/<code>ByRef</code>, and
+  <code>ParamArray</code>.</p>
+  <pre><code>' a Function returns by assigning to its own name
+Function Square(n As Long) As Long
+    Square = n * n
+End Function
+
+' Optional parameter with a default
+Function Greet(name As String, Optional greeting As String = "Hello") As String
+    Greet = greeting &amp; ", " &amp; name
+End Function
+
+' ParamArray collects the rest of the arguments into an array
+Function SumAll(ParamArray nums() As Variant) As Double
+    Dim v As Variant
+    For Each v In nums
+        SumAll = SumAll + v
+    Next
+End Function
+
+' a Sub returns nothing
+Sub ShowIt(s As String)
+    Debug.Print "[ " &amp; s &amp; " ]"
+End Sub
+
+Sub Demo()
+    Debug.Print Square(7)
+    Debug.Print Greet("Ada")
+    Debug.Print Greet("Ada", "Hi")
+    Debug.Print SumAll(1, 2, 3, 4)
+    ShowIt "called"
+End Sub</code></pre>
+  <pre class="out">49
+Hello, Ada
+Hi, Ada
+10
+[ called ]</pre>
+  <div class="note note--warn">
+    <p><b><code>ByRef</code> limitation:</b> mutating an <i>element</i>
+    (<code>a(i) = x</code>) through a <code>ByRef</code> parameter works, but
+    assigning a <b>whole variable</b> (<code>a = newArray</code>) does not
+    propagate back. Return a new value instead. See <a href="#stmt-procedure">the note above</a>.</p>
+    limitations</a>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_procedure()</p>
+</section>
+
+<!-- meta: group=Statements | name=Call | anchor=stmt-call -->
+<section class="ref" id="stmt-call">
+  <div class="ref__head">
+    <h3 class="ref__name">Call</h3>
+    <p class="ref__sig">Call <i>name</i>(<i>args</i>) &nbsp;·&nbsp; <i>name</i> <i>args</i></p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Invokes a procedure. <code>Call</code> requires parentheses around the
+  arguments; without it, arguments are written bare and commas separate them.
+  Both forms are equivalent.</p>
+  <pre><code>Sub Target(a As Long, b As String)
+    Debug.Print a &amp; ":" &amp; b
+End Sub
+
+Sub Demo()
+    Call Target(1, "x")      ' with Call — parentheses required
+    Target 2, "y"            ' without Call — no parentheses
+End Sub</code></pre>
+  <pre class="out">1:x
+2:y</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_call_stmt()</p>
+</section>
+
+<!-- meta: group=Statements | name=Debug.Print | anchor=stmt-debug-print -->
+<section class="ref" id="stmt-debug-print">
+  <div class="ref__head">
+    <h3 class="ref__name">Debug.Print</h3>
+    <p class="ref__sig">Debug.Print <i>expr</i> [; <i>expr</i>] [, <i>expr</i>]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Writes to the output stream (stdout here; the Immediate Window in Excel).
+  The separators differ:</p>
+  <table>
+    <tr><th>Separator</th><th>Effect</th></tr>
+    <tr><td><code>;</code></td><td><b>no</b> separator — values are glued together</td></tr>
+    <tr><td><code>,</code></td><td>a tab between values</td></tr>
+    <tr><td>trailing <code>;</code></td><td>no newline — the next <code>Print</code> continues the same line</td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Debug.Print "a"; "b"; "c"       ' glued
+    Debug.Print "n="; 42            ' n=42
+    Debug.Print "k" &amp; ":" &amp; "v"     ' explicit concatenation
+    Debug.Print 1; 2; 3             ' 123
+
+    Debug.Print "x";                ' trailing ; → no newline
+    Debug.Print "y"                 ' continues on the same line
+
+    Debug.Print                     ' empty line
+    Debug.Print "after"
+End Sub</code></pre>
+  <pre class="out">abc
+n=42
+k:v
+123
+xy
+
+after</pre>
+  <div class="note note--warn">
+    <p><b>Different from other languages:</b> <code>;</code> does <i>not</i>
+    insert a space. <code>Debug.Print "a";"b"</code> gives <code>ab</code>, not
+    <code>a b</code>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_debug_print()</p>
+</section>

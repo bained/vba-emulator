@@ -1,0 +1,176 @@
+<!-- meta: group=Statements | name=Dim and variables | anchor=stmt-dim -->
+<section class="ref" id="stmt-dim">
+  <div class="ref__head">
+    <h3 class="ref__name">Dim</h3>
+    <p class="ref__sig">Dim <i>name</i> [<i>bounds</i>] [As <i>type</i>] [, …]</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Declares a local variable or an array. Without a type it is a
+  <code>Variant</code>. Arrays are <b>0-based</b> by default; use
+  <code>1 To n</code> to start at 1. Declared variables get a default value, not
+  <code>Empty</code>.</p>
+  <table>
+    <tr><th>Type</th><th>Default</th></tr>
+    <tr><td><code>Long</code>, <code>Integer</code>, <code>Byte</code></td><td><code>0</code></td></tr>
+    <tr><td><code>Double</code>, <code>Single</code>, <code>Currency</code></td><td><code>0</code></td></tr>
+    <tr><td><code>String</code></td><td><code>""</code></td></tr>
+    <tr><td><code>Boolean</code></td><td><code>False</code></td></tr>
+    <tr><td><code>Object</code></td><td><code>Nothing</code></td></tr>
+    <tr><td><code>Variant</code> (no <code>As</code>)</td><td><code>Empty</code></td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim n As Long
+    Dim s As String
+    Dim b As Boolean
+    Dim flag As Variant
+    Debug.Print n &amp; "|" &amp; s &amp; "|" &amp; CStr(b) &amp; "|" &amp; CStr(IsEmpty(flag))
+
+    ' several on one line
+    Dim x As Long, y As Long
+    x = 1: y = 2
+    Debug.Print x + y
+
+    ' arrays
+    Dim a(1 To 3) As Long                 ' 1-based, 3 slots
+    a(1) = 10
+    Debug.Print LBound(a) &amp; ".." &amp; UBound(a)
+    Debug.Print a(1) &amp; "|" &amp; a(2)
+
+    Dim z(2) As Long                      ' 0-based, 3 slots (0,1,2)
+    Debug.Print LBound(z) &amp; ".." &amp; UBound(z)
+
+    Dim dyn() As Long                     ' dynamic — needs ReDim
+    ReDim dyn(1 To 5)
+    Debug.Print UBound(dyn)
+End Sub</code></pre>
+  <pre class="out">0||False|True
+3
+1..3
+10|0
+0..2
+5</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_dim()</p>
+</section>
+
+<!-- meta: group=Statements | name=Assignment (=) | anchor=stmt-assign -->
+<section class="ref" id="stmt-assign">
+  <div class="ref__head">
+    <h3 class="ref__name">Assignment (implicit Let)</h3>
+    <p class="ref__sig"><i>target</i> = <i>expr</i> &nbsp;·&nbsp; Let <i>target</i> = <i>expr</i></p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Assigns a <b>value</b>. For objects use <code>Set</code> instead — with a
+  bare <code>=</code> VBA assigns the object's default property. The
+  <code>Let</code> keyword is optional and only makes the intent explicit.</p>
+  <table>
+    <tr><th>Target</th><th>Form</th></tr>
+    <tr><td>variable</td><td><code>x = expr</code></td></tr>
+    <tr><td>array element</td><td><code>a(i) = expr</code>, <code>a(i, j) = expr</code></td></tr>
+    <tr><td>object member</td><td><code>obj.Prop = expr</code></td></tr>
+    <tr><td>dictionary / collection key</td><td><code>d(key) = expr</code></td></tr>
+    <tr><td>nested dictionary</td><td><code>d(k1)(k2) = expr</code></td></tr>
+  </table>
+  <pre><code>Sub Demo()
+    Dim x As Long
+    x = 5
+    Let x = x + 1
+    Debug.Print x                 ' 6
+
+    Dim a(1 To 3) As Long
+    a(2) = 42
+    Debug.Print a(2)              ' 42
+
+    ' dictionary: `d(key) = value` STORES the value
+    Dim d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    d("name") = "Ada"
+    Debug.Print d("name")         ' Ada
+    Debug.Print d.Count           ' 1
+
+    ' nested dictionaries
+    Set d("inner") = CreateObject("Scripting.Dictionary")
+    d("inner")("id") = 7
+    Debug.Print d("inner")("id")  ' 7
+End Sub</code></pre>
+  <pre class="out">6
+42
+Ada
+1
+7</pre>
+  <div class="note note--warn">
+    <p><b>Common mistake:</b> <code>Set d(key) = obj</code> vs
+    <code>d(key) = value</code>. On a <code>Dictionary</code> both write to the
+    key, but only <code>Set</code> stores an <i>object</i>.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_ident_stmt()</p>
+</section>
+
+<!-- meta: group=Statements | name=Set | anchor=stmt-set -->
+<section class="ref" id="stmt-set">
+  <div class="ref__head">
+    <h3 class="ref__name">Set</h3>
+    <p class="ref__sig">Set <i>target</i> = <i>object</i></p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Assigns an <b>object reference</b>. Two variables can point at the same
+  object, and a change through one is visible through the other.
+  <code>Set x = Nothing</code> releases the reference.</p>
+  <pre><code>Sub Demo()
+    Dim a As Object
+    Dim b As Object
+    Set a = CreateObject("Scripting.Dictionary")
+
+    Set b = a                     ' b points at the SAME dictionary
+    b.Add "k", "v"
+    Debug.Print a("k")            ' v — visible through a
+
+    ' resetting one does not affect the other
+    Set b = Nothing
+    Debug.Print a.Count           ' 1
+    Debug.Print b Is Nothing      ' True
+End Sub</code></pre>
+  <pre class="out">v
+1
+True</pre>
+  <p class="ref__src">src/parser.rs &middot; parse_set_like()</p>
+</section>
+
+<!-- meta: group=Statements | name=ReDim | anchor=stmt-redim -->
+<section class="ref" id="stmt-redim">
+  <div class="ref__head">
+    <h3 class="ref__name">ReDim [Preserve]</h3>
+    <p class="ref__sig">ReDim [Preserve] <i>arr</i>(<i>bounds</i>)</p>
+    <span class="badge badge--stmt">statement</span>
+  </div>
+  <p>Sizes a dynamic array (<code>Dim a()</code>). Without <code>Preserve</code>
+  the old contents are <b>lost</b>. With <code>Preserve</code> the existing
+  values are kept — and for a 2D array <b>only the last dimension</b> may
+  change.</p>
+  <pre><code>Sub Demo()
+    Dim a() As Long
+    ReDim a(1 To 3)
+    a(1) = 10: a(2) = 20: a(3) = 30
+    Debug.Print UBound(a)         ' 3
+
+    ' grow, keeping the values
+    ReDim Preserve a(1 To 5)
+    Debug.Print UBound(a)         ' 5
+    Debug.Print a(1) &amp; "|" &amp; a(3)
+
+    ' shrink — only the surviving values are kept
+    ReDim Preserve a(1 To 2)
+    Debug.Print UBound(a)         ' 2
+    Debug.Print a(2)              ' 20
+End Sub</code></pre>
+  <pre class="out">3
+5
+10|30
+2
+20</pre>
+  <div class="note note--err">
+    <p><b>Error:</b> <code>ReDim Preserve</code> on a 2D array may change only
+    the <i>last</i> dimension — changing the first is a run-time error, exactly
+    as in Excel.</p>
+  </div>
+  <p class="ref__src">src/parser.rs &middot; parse_redim()</p>
+</section>
