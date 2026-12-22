@@ -872,3 +872,104 @@ End Sub
         vec!["True", "True", "True", "False", "True", "True", "False", "Long", "Empty", "3", "0"]
     );
 }
+// ── BUG 35: array bounds ──────────────────────────────────────────────
+
+#[test]
+fn bug35_missing_dimension_raises_9() {
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim a, r
+    a = Array(1, 2, 3)
+    r = LBound(a, 2)
+    Debug.Print "LB=" & Err.Number
+    Err.Clear
+    Dim m(1 To 2, 1 To 3) As Long
+    r = UBound(m, 3)
+    Debug.Print "UB=" & Err.Number
+    Err.Clear
+    r = LBound(m, 0)
+    Debug.Print "zero=" & Err.Number
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec!["LB=9", "UB=9", "zero=9"],
+        "a missing dimension is Subscript out of range (9)"
+    );
+}
+
+#[test]
+fn arrays_bounds_and_bases_are_correct() {
+    let out = run(r#"
+Sub Main()
+    Dim a
+    a = Array(1, 2, 3)
+    Debug.Print LBound(a) & ".." & UBound(a)
+
+    Dim d(3) As Long
+    Debug.Print LBound(d) & ".." & UBound(d)
+
+    Dim m(1 To 2, 5 To 9) As Long
+    Debug.Print LBound(m) & ".." & UBound(m)
+    Debug.Print LBound(m, 2) & ".." & UBound(m, 2)
+
+    Dim e
+    e = Array()
+    Debug.Print UBound(e)
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec![
+            "0..2", // Array(1,2,3) is 0-based, 3 elements
+            "0..3", // Dim d(3) is FOUR elements
+            "1..2", // first dimension
+            "5..9", // second dimension
+            "-1"    // empty array
+        ]
+    );
+}
+
+#[test]
+fn array_elements_keep_their_types() {
+    let out = run(r#"
+Sub Main()
+    Dim a
+    a = Array(1, "two", 3.5, True, Null)
+    Debug.Print TypeName(a(0))
+    Debug.Print TypeName(a(1))
+    Debug.Print TypeName(a(2))
+    Debug.Print IsNull(a(4))
+End Sub
+"#);
+    assert_eq!(out, vec!["Long", "String", "Double", "True"]);
+}
+
+#[test]
+fn array_loop_idioms_work() {
+    let out = run(r#"
+Sub Main()
+    Dim a() As Variant, i As Long
+    ReDim a(0 To 2)
+    a(0) = 1 : a(1) = 2 : a(2) = 3
+
+    ' grow with preserve
+    ReDim Preserve a(LBound(a) To UBound(a) + 1)
+    a(UBound(a)) = 99
+    Debug.Print Join(a, ",")
+
+    ' count
+    Debug.Print UBound(a) - LBound(a) + 1
+
+    ' safe loop over an empty array does not run
+    Dim e, hits As Long
+    e = Array()
+    For i = LBound(e) To UBound(e)
+        hits = hits + 1
+    Next i
+    Debug.Print hits
+End Sub
+"#);
+    assert_eq!(out, vec!["1,2,3,99", "4", "0"]);
+}

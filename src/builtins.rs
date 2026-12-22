@@ -941,7 +941,7 @@ fn bi_lbound(args: &[VbaValue]) -> VbaResult<VbaValue> {
             match res {
                 Some((l, _)) => Ok(VbaValue::Int(l)),
                 None => Err(VbaError::runtime(format!(
-                    "LBound: dimension {} does not exist (array is {}-D)",
+                    "Err#9|LBound|Subscript out of range: dimension {} does not exist (array is {}-D)",
                     dim, ndims
                 ))),
             }
@@ -965,7 +965,7 @@ fn bi_ubound(args: &[VbaValue]) -> VbaResult<VbaValue> {
             match res {
                 Some((_, u)) => Ok(VbaValue::Int(u)),
                 None => Err(VbaError::runtime(format!(
-                    "UBound: dimension {} does not exist (array is {}-D)",
+                    "Err#9|UBound|Subscript out of range: dimension {} does not exist (array is {}-D)",
                     dim, ndims
                 ))),
             }

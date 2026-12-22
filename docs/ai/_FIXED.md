@@ -44,6 +44,12 @@ disagreed with Excel.
 | 32 | `UBound`/`LBound` on non-array → Err 1 | **FIXED** — Err 13 |
 | 33 | `"a" & Null` = `"aNull"` | **FIXED** — `"a"` |
 | 34 | (`&` fix had to be placed **before** null-propagation) | see note |
+| 35 | `LBound`/`UBound` missing dimension → Err 1 | **FIXED** — Err 9 |
+
+Bug 35 came from `docs/ai/builtins/arrays/`. `LBound(a, 2)` on a 1-D
+array and `UBound(m, 3)` on a 2-D array both raised `Err 1`; Excel
+raises `Err 9` (Subscript out of range). Fixed, with the `Err 13` for a
+non-array argument already handled in the previous round.
 
 **Bug 33 note:** the fix had to go *before* the general null check in
 `eval_binop`, because that check returns `Null` for **every** operator.
