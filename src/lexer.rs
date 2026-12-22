@@ -417,33 +417,51 @@ pub fn tokenize(src: &str) -> VbaResult<Vec<Token>> {
             continue;
         }
         // Число
-        // ВАЖНО: `&H` е **hex литерал** (`&HD8F0D8`), НЕ конкатенация! Трябва да
-        // е преди `OP_TOKENS` (`&` → `Op(Amp)`), защото иначе `&HD8F0D8` се
-        // разпада на `Amp` + `Ident("HD8F0D8")`.
+        // ВАЖНО: `&H`/`&O` са **литерали** (`&HD8F0D8`, `&O17`), НЕ конкатенация!
+        // Трябва да е преди `OP_TOKENS` (`&` → `Op(Amp)`), защото иначе
+        // `&HD8F0D8` се разпада на `Amp` + `Ident("HD8F0D8")`.
         //
         // VBA: `&H7FFFFFFF` = 2147483647 (Long), `&HFFFFFFFF` = **-1** (Long е
         // 32-битов и се интерпретира като допълнение на две). Проверено срещу
         // реален Excel (`ProbeHex.bas`). Затова маскираме до 32 бита.
-        if c == '&'
-            && i + 1 < bytes.len()
-            && (bytes[i + 1] == 'H' || bytes[i + 1] == 'h')
-            && i + 2 < bytes.len()
-            && bytes[i + 2].is_ascii_hexdigit()
-        {
-            let mut j = i + 2;
-            while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
-                j += 1;
+        //
+        // `&O` (октал) липсваше до 1.0.1 и се парсваше като конкатенация —
+        // виж `docs/ai/_BUGS.md` BUG 7.
+        if c == '&' && i + 2 < bytes.len() {
+            let tag = bytes[i + 1];
+            let (radix, follows) = if tag == 'H' || tag == 'h' {
+                (16u32, bytes[i + 2].is_ascii_hexdigit())
+            } else if tag == 'O' || tag == 'o' {
+                (8u32, ('0'..='7').contains(&bytes[i + 2]))
+            } else {
+                (0, false)
+            };
+            if follows {
+                let mut j = i + 2;
+                while j < bytes.len()
+                    && if radix == 16 {
+                        bytes[j].is_ascii_hexdigit()
+                    } else {
+                        ('0'..='7').contains(&bytes[j])
+                    }
+                {
+                    j += 1;
+                }
+                let raw: String = bytes[i + 2..j].iter().collect();
+                let value = u64::from_str_radix(&raw, radix).map_err(|_| {
+                    VbaError::lexer(
+                        line,
+                        col,
+                        format!("invalid radix-{} literal: {}", radix, raw),
+                    )
+                })?;
+                // `&H`/`&O` са 32-битов Long. Затова маскираме и знаково разширяваме.
+                let long = (value & 0xFFFF_FFFF) as u32 as i32 as i64;
+                out.push(Token::Int(long));
+                i = j;
+                col += raw.len() + 2;
+                continue;
             }
-            let raw: String = bytes[i + 2..j].iter().collect();
-            let value = u64::from_str_radix(&raw, 16).map_err(|_| {
-                VbaError::lexer(line, col, format!("invalid hex literal: &H{}", raw))
-            })?;
-            // `&H` е 32-битов Long. Затова маскираме и знаково разширяваме.
-            let long = (value & 0xFFFF_FFFF) as u32 as i32 as i64;
-            out.push(Token::Int(long));
-            i = j;
-            col += raw.len() + 2;
-            continue;
         }
         if c.is_ascii_digit() || (c == '.' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit())
         {

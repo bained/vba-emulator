@@ -1,7 +1,7 @@
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.0`.
+> Every claim below is verified against `vba-emulator 1.0.1`.
 
 If a feature is in this file, do not use it. Write the VBA without it,
 or tell the user the code must be adapted before it goes into Excel.
@@ -133,13 +133,22 @@ manual character loop.
 |---|---|---|---|
 | Serial date 1900-01-01..1900-02-28 | 1..60 | **1..59** | Excel inherits the Lotus 1-2-3 bug (1900 treated as a leap year). We use the real Gregorian calendar. Dates from 1900-03-01 onward are **identical**. |
 | `TypeName(2 + 3)` | `Integer` | **`Double`** | Arithmetic always widens. Affects type names only, never values. |
-| `Shell` with a missing program | raises `Err 53` | returns a **pid**; the failure surfaces later | The child starts, then fails. Use `ShellWait` if you need to know. |
+| `TypeName(Abs(-5))` | `Integer` | **`Double`** | Same reason. |
+| `TypeName(CSng(1.5))` | `Single` | **`Double`** | No separate Single variant. Values are correct. |
+| `Hex(-1&)` / `Oct(-1&)` | 32 bits (`FFFFFFFF`) | **16 bits** (`FFFF`) | No Integer/Long distinction by value. |
+| `CInt("")` | `Err 13` | **`Err 1`** | The type-mismatch path is shared with `need_num`. |
+| `Shell` with a missing program | raises `Err 53` | returns a **pid**; the failure surfaces later | The child starts, then fails. Use `ShellWait`. |
 | `Shell` return value | task id | **process id** | Equivalent in practice. |
 | `Shell` window style | 0..10 | accepted, **ignored** | No windows. |
 | `Environ("TEMP")` in sandbox | real `%TEMP%` | the **sandbox** directory | Stops `Open Environ("TEMP") & "\x"` from failing with Err 52. |
 | `CurDir()` in sandbox | current folder | the **sandbox** directory | Same reason. |
 | `ChDir` in sandbox | changes directory | **no-op** | Allowing it would be an escape from the sandbox. |
 | `MsgBox` with buttons | blocks, returns the pressed button | returns `1` | Nothing blocks. |
+
+**No longer differences** (fixed in v1.0.1 — see `_FIXED.md`):
+`Hex`/`Oct` now exist, `Val` parses `&H`/`&O`, `CInt`/`CLng`/`CByte`
+overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
+`CBool` parses strings, `&O17` literals parse.
 
 ## 6. Absent entirely
 

@@ -232,6 +232,8 @@ pub const REGISTRY: &[(&str, BuiltinFn)] = &[
     ("chrw", bi_chrw),
     ("ascw", bi_ascw),
     ("val", bi_val),
+    ("hex", bi_hex),
+    ("oct", bi_oct),
     ("replace", bi_replace),
     ("split", bi_split),
     ("join", bi_join),
@@ -769,10 +771,65 @@ fn need_num(args: &[VbaValue], i: usize, fname: &str) -> VbaResult<f64> {
     })
 }
 
+/// VBA `Hex(number)` → hex string without prefix (`Hex(255)` = `"FF"`).
+///
+/// Excel преобразува по 16-битов Integer, освен ако числото не е Long:
+/// `Hex(-1)` = `"FFFF"`, `Hex(-1&)` = `"FFFFFFFF"`. Затова тук ползваме
+/// 8 hex цифри само когато стойността не се побира в 16 бита.
+///
+/// Липсваше до 1.0.1 — виж `docs/ai/_BUGS.md` BUG 1.
+fn bi_hex(args: &[VbaValue]) -> VbaResult<VbaValue> {
+    let n = need_num(args, 0, "Hex")? as i64;
+    if (-32768..=65535).contains(&n) {
+        Ok(VbaValue::Str(format!("{:X}", (n as i32) as u16)))
+    } else {
+        Ok(VbaValue::Str(format!("{:X}", (n as i32) as u32)))
+    }
+}
+
+/// VBA `Oct(number)` → octal string without prefix (`Oct(8)` = `"10"`).
+///
+/// Липсваше до 1.0.1 — виж `docs/ai/_BUGS.md` BUG 1.
+fn bi_oct(args: &[VbaValue]) -> VbaResult<VbaValue> {
+    let n = need_num(args, 0, "Oct")? as i64;
+    if (-32768..=65535).contains(&n) {
+        Ok(VbaValue::Str(format!("{:o}", (n as i32) as u16)))
+    } else {
+        Ok(VbaValue::Str(format!("{:o}", (n as i32) as u32)))
+    }
+}
+
 /// VBA `Val` = парсва водещо число, спира при първия невалиден символ.
+///
+/// Разпознава и `&H`/`&O` префикси (hex/octal), както прави Excel:
+/// `Val("&H10")` = 16, `Val("&O17")` = 15. Без това `Val` връщаше 0 за
+/// низове, които Excel приема — виж `docs/ai/_BUGS.md` BUG 2.
 fn bi_val(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Val")?.as_string();
     let trimmed = s.trim_start();
+
+    // `&H` / `&O` префикс — Excel го приема, ние също.
+    let lower = trimmed.to_ascii_lowercase();
+    for (prefix, radix) in [("&h", 16u32), ("&o", 8u32)] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            // Знакът се взема преди префикса в Excel (`-&H10`), но там
+            // `&` вече е конкатенация; затова приемаме и `-` след префикса.
+            let (neg, digits_src) = match rest.strip_prefix('-') {
+                Some(r) => (true, r),
+                None => (false, rest),
+            };
+            let take: String = digits_src
+                .chars()
+                .take_while(|c| c.is_digit(radix))
+                .collect();
+            if take.is_empty() {
+                return Ok(VbaValue::Float(0.0));
+            }
+            let n = i64::from_str_radix(&take, radix).unwrap_or(0);
+            return Ok(VbaValue::Float(if neg { -(n as f64) } else { n as f64 }));
+        }
+    }
+
     let mut end = 0;
     let mut seen_dot = false;
     for (i, c) in trimmed.chars().enumerate() {
@@ -932,15 +989,27 @@ fn add_thousand_separators(s: &str) -> String {
 }
 
 fn bi_cint(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    Ok(VbaValue::Int(
-        bankers_round(need_num(args, 0, "CInt")?) as i64
-    ))
+    let n = bankers_round(need_num(args, 0, "CInt")?);
+    // Excel: 16-bit Integer. Извън диапазона → Err 6 (Overflow).
+    // Без тази проверка `CInt(40000)` минаваше тук и гърмеше в Excel —
+    // виж `docs/ai/_BUGS.md` BUG 3.
+    if n < -32768.0 || n > 32767.0 {
+        return Err(VbaError::runtime(
+            "Err#6|CInt|Overflow: value does not fit in Integer (-32768..32767)",
+        ));
+    }
+    Ok(VbaValue::Int(n as i64))
 }
 
 fn bi_clng(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    Ok(VbaValue::Int(
-        bankers_round(need_num(args, 0, "CLng")?) as i64
-    ))
+    let n = bankers_round(need_num(args, 0, "CLng")?);
+    // Excel: 32-bit Long. Извън диапазона → Err 6 (Overflow).
+    if n < -2147483648.0 || n > 2147483647.0 {
+        return Err(VbaError::runtime(
+            "Err#6|CLng|Overflow: value does not fit in Long (-2147483648..2147483647)",
+        ));
+    }
+    Ok(VbaValue::Int(n as i64))
 }
 
 fn bi_cdbl(args: &[VbaValue]) -> VbaResult<VbaValue> {
@@ -951,18 +1020,52 @@ fn bi_cstr(args: &[VbaValue]) -> VbaResult<VbaValue> {
     Ok(VbaValue::Str(arg(args, 0, "CStr")?.as_string()))
 }
 
-/// VBA `CBool(x)` → `True`/`False`. Всяко ненулево е `True`.
+/// VBA `CBool(x)` → `True`/`False`.
+///
+/// Excel семантика (измерена):
+/// | Вход | Резултат |
+/// |---|---|
+/// | число 0 | `False` |
+/// | всяко друго число | `True` |
+/// | `"True"` / `"False"` (без значение от регистъра) | `True` / `False` |
+/// | числов низ (`"0"`, `"5"`) | `False` / `True` |
+/// | друг низ (`"abc"`, `""`) | **Err 13** (Type mismatch) |
+/// | `Null` | `Null` |
+///
+/// Преди 1.0.1 всеки нечислов низ беше `True` — включително `"False"`.
+/// Виж `docs/ai/_BUGS.md` BUG 6.
 fn bi_cbool(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let v = arg(args, 0, "CBool")?;
-    // `VbaValue::as_bool` вече прилага VBA семантиката (0 = False).
-    Ok(VbaValue::Bool(v.as_bool()))
+    match &v {
+        VbaValue::Null => Ok(VbaValue::Null),
+        VbaValue::Str(s) => {
+            let t = s.trim();
+            if t.eq_ignore_ascii_case("true") {
+                return Ok(VbaValue::Bool(true));
+            }
+            if t.eq_ignore_ascii_case("false") {
+                return Ok(VbaValue::Bool(false));
+            }
+            if let Ok(n) = t.parse::<f64>() {
+                return Ok(VbaValue::Bool(n != 0.0));
+            }
+            Err(VbaError::runtime(
+                "Err#13|CBool|Type mismatch: string is not a Boolean",
+            ))
+        }
+        // За всичко останало `as_bool` вече дава VBA семантиката (0 = False).
+        _ => Ok(VbaValue::Bool(v.as_bool())),
+    }
 }
 
 /// VBA `CByte(x)` → 0..255 (грешка извън диапазона, както в VBA).
 fn bi_cbyte(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let n = crate::builtins::need_num(args, 0, "CByte")?;
     if !(0.0..=255.0).contains(&n) {
-        return Err(VbaError::runtime("CByte: out of range 0..255"));
+        // Excel: Err 6 (Overflow). Беше 1 — виж `docs/ai/_BUGS.md` BUG 4.
+        return Err(VbaError::runtime(
+            "Err#6|CByte|Overflow: value must be in 0..255",
+        ));
     }
     Ok(VbaValue::Int(n.round() as i64))
 }
@@ -1152,7 +1255,11 @@ fn bi_datediff(args: &[VbaValue]) -> VbaResult<VbaValue> {
 fn bi_sqr(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let n = need_num(args, 0, "Sqr")?;
     if n < 0.0 {
-        return Err(VbaError::runtime("Sqr: negative argument"));
+        // Excel: Err 5 (Invalid procedure call or argument). Беше 1 —
+        // виж `docs/ai/_BUGS.md` BUG 4.
+        return Err(VbaError::runtime(
+            "Err#5|Sqr|Invalid procedure call or argument: negative argument",
+        ));
     }
     Ok(VbaValue::Float(n.sqrt()))
 }
@@ -1378,13 +1485,24 @@ fn bi_sgn(args: &[VbaValue]) -> VbaResult<VbaValue> {
 fn bi_log(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let n = need_num(args, 0, "Log")?;
     if n <= 0.0 {
-        return Err(VbaError::runtime("Log: argument must be > 0"));
+        // Excel: Err 5 (Invalid procedure call or argument). Беше 1.
+        return Err(VbaError::runtime(
+            "Err#5|Log|Invalid procedure call or argument: argument must be > 0",
+        ));
     }
     Ok(VbaValue::Float(n.ln()))
 }
 
 fn bi_exp(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    Ok(VbaValue::Float(need_num(args, 0, "Exp")?.exp()))
+    let r = need_num(args, 0, "Exp")?.exp();
+    // Excel: Overflow (Err 6) над ~709.6936798. Без проверката ставаше
+    // `Infinity` с Err.Number = 0 — виж `docs/ai/_BUGS.md` BUG 8.
+    if !r.is_finite() {
+        return Err(VbaError::runtime(
+            "Err#6|Exp|Overflow: result is too large for a Double",
+        ));
+    }
+    Ok(VbaValue::Float(r))
 }
 
 fn bi_sin(args: &[VbaValue]) -> VbaResult<VbaValue> {

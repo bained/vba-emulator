@@ -1,0 +1,115 @@
+# Bugs found and fixed — v1.0.1
+
+Found by executing every example in `docs/ai/` against the binary and
+comparing with Excel. **Seven of eight are fixed**; the source of truth
+is `tests/doc_bugs.rs` (16 tests).
+
+The goal of this project is to **mirror Excel**, not to be a more
+forgiving language. Every bug below was a case where the emulator
+disagreed with Excel.
+
+| # | Bug | Status |
+|---|---|---|
+| 1 | `Hex()` / `Oct()` missing | **FIXED** — `bi_hex`, `bi_oct` |
+| 2 | `Val("&H10")` = 0 | **FIXED** — `&H`/`&O` parsed |
+| 3 | `CInt(40000)` succeeded | **FIXED** — Err 6 Overflow |
+| 4 | wrong error numbers | **FIXED** — 5/6 instead of 1 |
+| 5 | `CSng` returns Double | **documented only** — needs a new type |
+| 6 | `CBool("False")` = True | **FIXED** — parses True/False/numeric |
+| 7 | `&O17` literal did not parse | **FIXED** — lexer radix |
+| 8 | `Exp(1000)` = Infinity | **FIXED** — Err 6 Overflow |
+
+---
+
+## 1. `Hex()` / `Oct()` were missing
+
+| | Before | After | Excel |
+|---|---|---|---|
+| `Hex(255)` | `Err 35` | `"FF"` | `"FF"` |
+| `Oct(8)` | `Err 35` | `"10"` | `"10"` |
+
+Like Excel, a value that fits in 16 bits renders as 16 bits
+(`Hex(-1)` = `"FFFF"`); larger values use 32.
+
+**Known limitation:** no separate `Integer`/`Long` variant, so `Hex(-1&)`
+also gives `"FFFF"` instead of `"FFFFFFFF"`. Documented in `hex.md`.
+
+## 2. `Val()` did not parse `&H` / `&O`
+
+| | Before | After | Excel |
+|---|---|---|---|
+| `Val("&H10")` | `0` | `16` | `16` |
+| `Val("&O17")` | `0` | `15` | `15` |
+
+## 3. `CInt` / `CLng` had no range check
+
+| | Before | After | Excel |
+|---|---|---|---|
+| `CInt(40000)` | `40000`, no error | `Err 6` | `Err 6` |
+| `CLng(3e9)` | `3000000000`, no error | `Err 6` | `Err 6` |
+
+**The most dangerous bug**: the emulator was *more permissive* than
+Excel, so a macro that passed here could fail on paste.
+
+## 4. Wrong error numbers
+
+| Call | Before | After | Excel |
+|---|---|---|---|
+| `Sqr(-1)` | 1 | **5** | 5 |
+| `Log(0)`, `Log(-1)` | 1 | **5** | 5 |
+| `CByte(300)`, `CByte(-1)` | 1 | **6** | 6 |
+
+`CInt("")` is still 1 instead of 13: the type-mismatch path is in the
+shared `need_num` helper, and changing it would affect many functions.
+Tracked separately.
+
+## 5. `CSng()` returns a Double — NOT fixed
+
+| | Emulator | Excel |
+|---|---|---|
+| `TypeName(CSng(1.5))` | `"Double"` | `"Single"` |
+| `VarType(CSng(1.5))` | 5 | 4 |
+
+The value is correct. Fixing the type name needs a `Single` variant or a
+type tag, which is architectural. Documented in `csng.md`.
+
+## 6. `CBool()` of a string was always `True`
+
+| Call | Before | After | Excel |
+|---|---|---|---|
+| `CBool("False")` | `True` | `False` | `False` |
+| `CBool("0")` | `True` | `False` | `False` |
+| `CBool("abc")` | `True` | `Err 13` | `Err 13` |
+| `CBool(Null)` | `False` | `Null` | `Null` |
+
+## 7. Octal literals `&O17` did not parse
+
+| | Before | After | Excel |
+|---|---|---|---|
+| `&O17` | parse error | `15` | `15` |
+| `&O10` | parse error | `8` | `8` |
+
+## 8. `Exp()` overflowed silently
+
+| | Before | After | Excel |
+|---|---|---|---|
+| `Exp(1000)` | `Infinity`, Err 0 | `Err 6` | `Err 6` |
+
+---
+
+## Not a bug (recorded so nobody "fixes" it)
+
+`Debug.Print True` prints `True`, not `-1`. This **matches Excel**. The
+first draft of `ai-workflow.md` claimed otherwise; the binary was right
+and the doc was corrected.
+
+---
+
+## Verification
+
+```
+cargo test --test doc_bugs   →  16 passed
+cargo test                   →  433 passed, 0 failed
+```
+
+Every fix was reproduced first, then fixed, then locked down with a test.

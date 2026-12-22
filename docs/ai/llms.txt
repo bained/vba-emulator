@@ -1,4 +1,4 @@
-# vba-emulator 1.0.0
+# vba-emulator 1.0.1
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
@@ -30,11 +30,16 @@ against the emulator and against real Excel.
 - `CInt(2.5)` is `2` (banker's rounding), not `3`. Same for `CLng`, `Round`.
 - Integer `Not` is BITWISE: `Not -1` is `0`, `Not 10` is `-11`.
   `If Not flags Then` does NOT mean "if flags is zero" for Integer/Long.
-- `&` concatenates, `&H...` is a hex literal. `"a" & &H10` is `"a16"`.
+- `&` concatenates, `&H...` is a hex literal, `&O...` is an octal literal.
+  `"a" & &H10` is `"a16"`, `&O17` is `15`.
 - String comparison is case-sensitive by default (`Option Compare Binary`).
 - `Dim a(3)` declares 4 elements, indices 0..3.
 - `Nothing` (object), `Null` (null value) and `Empty` (uninitialized
   Variant) are three different things.
+- **Overflow is checked** for `CInt` (32767), `CLng`, `CByte` and `Exp` —
+  they raise `Err 6`, exactly like Excel. (Added in 1.0.1.)
+- `CBool("False")` is `False`; `CBool("abc")` raises `Err 13`.
+- `Sqr(-1)` and `Log(0)` raise `Err 5`.
 - There is NO `Application.*`, `Range`, `Worksheet`, `Workbook`,
   `UserForm`, or Excel object model. See limits.md.
 
@@ -53,6 +58,7 @@ vba-emulator --lint hello.vba     # check only, no execution
 - [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
 - [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
 - [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
+- [Fidelity fixes in 1.0.1](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — 7 behaviours aligned with Excel
 - [Sandbox modes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `--sandbox off`, file access
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `Shell`, `ShellWait`, `--allow-shell`
 - [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L11
