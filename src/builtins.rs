@@ -98,6 +98,17 @@ pub const CONSTANTS: &[(&str, ConstVal)] = &[
     ("vbdecimal", ConstVal::I(14)),
     ("vbbyte", ConstVal::I(17)),
     ("vbarray", ConstVal::I(8192)),
+    // --- Файлови атрибути (за `GetAttr`/`SetAttr`) ---
+    // Липсваха изцяло до 1.0.1, затова `GetAttr(f) = vbArchive` не можеше
+    // да се напише. Виж `docs/ai/_FIXED.md`.
+    ("vbnormal", ConstVal::I(0)),
+    ("vbreadonly", ConstVal::I(1)),
+    ("vbhidden", ConstVal::I(2)),
+    ("vbsystem", ConstVal::I(4)),
+    ("vbvolume", ConstVal::I(8)),
+    ("vbdirectory", ConstVal::I(16)),
+    ("vbarchive", ConstVal::I(32)),
+    ("vbalias", ConstVal::I(64)),
     // --- Цветове (VbColorConstants) ---
     ("vbblack", ConstVal::I(0)),
     ("vbred", ConstVal::I(0xFF)),
