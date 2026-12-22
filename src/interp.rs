@@ -3126,11 +3126,27 @@ fn default_value(type_name: Option<&str>) -> VbaValue {
 
 /// Аритметика/сравнения по VBA правила.
 fn eval_binop(op: BinOp, l: VbaValue, r: VbaValue) -> VbaResult<VbaValue> {
+    // VBA `&` е ИЗКЛЮЧЕНИЕ от null-propagation: Null се третира като "".
+    // `"a" & Null` е `"a"`, не `Null` и не `"aNull"`.
+    // Затова `&` се обработва ПРЕДИ общата проверка по-долу.
+    // Виж `docs/ai/_FIXED.md`.
+    if op == BinOp::Concat {
+        let ls = match &l {
+            VbaValue::Null => String::new(),
+            other => other.as_string(),
+        };
+        let rs = match &r {
+            VbaValue::Null => String::new(),
+            other => other.as_string(),
+        };
+        return Ok(VbaValue::Str(format!("{}{}", ls, rs)));
+    }
     if matches!(l, VbaValue::Null) || matches!(r, VbaValue::Null) {
         return Ok(VbaValue::Null);
     }
     match op {
-        BinOp::Concat => Ok(VbaValue::Str(format!("{}{}", l.as_string(), r.as_string()))),
+        // недостижимо (обработено горе), но компилаторът иска клон
+        BinOp::Concat => unreachable!(),
         BinOp::Add
         | BinOp::Sub
         | BinOp::Mul

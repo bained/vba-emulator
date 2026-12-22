@@ -73,7 +73,7 @@ If InStr(f, ",") > 0 Then f = """" & Replace(f, """", """""") & """"
 
 | Function | Difference |
 |---|---|
-| `Len` | numeric argument returns the digit count, not the storage size |
+| `Len` | typed **variable** returns the digit count, not the storage size (`Len(expression)` is correct) |
 | `CStr(Null)` | returns `"Null"`; Excel raises `Err 94` |
 | `Asc` | above 127 returns the Unicode code point; Excel uses the ANSI code page |
 | `Format` `"Currency"` | uses `$`; Excel uses the locale's symbol |

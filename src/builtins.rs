@@ -947,7 +947,7 @@ fn bi_lbound(args: &[VbaValue]) -> VbaResult<VbaValue> {
             }
         }
         other => Err(VbaError::runtime(format!(
-            "LBound: argument is not an array ({})",
+            "Err#13|LBound|Type mismatch: argument is not an array ({})",
             other.type_name()
         ))),
     }
@@ -971,7 +971,7 @@ fn bi_ubound(args: &[VbaValue]) -> VbaResult<VbaValue> {
             }
         }
         other => Err(VbaError::runtime(format!(
-            "UBound: argument is not an array ({})",
+            "Err#13|UBound|Type mismatch: argument is not an array ({})",
             other.type_name()
         ))),
     }
@@ -1789,9 +1789,11 @@ fn bi_isarray(args: &[VbaValue]) -> VbaResult<VbaValue> {
 }
 
 fn bi_isobject(args: &[VbaValue]) -> VbaResult<VbaValue> {
+    // Excel: IsObject(Nothing) = True — `Nothing` е обектна референция,
+    // макар и празна. Преди 1.0.1 връщаше False. Виж `_FIXED.md`.
     Ok(VbaValue::Bool(matches!(
         arg(args, 0, "IsObject")?,
-        VbaValue::Object(_)
+        VbaValue::Object(_) | VbaValue::Nothing
     )))
 }
 

@@ -777,3 +777,98 @@ End Sub
         ]
     );
 }
+// ── BUG 31-34: type checks ────────────────────────────────────────────
+
+#[test]
+fn bug31_isobject_of_nothing_is_true() {
+    // Microsoft: "IsObject returns True even if the variable has been set
+    // to Nothing."
+    let out = run(r#"
+Sub Main()
+    Dim o As Object
+    Debug.Print IsObject(Nothing)
+    Debug.Print IsObject(o)
+    Debug.Print IsObject(Empty)
+    Debug.Print IsObject(Null)
+    Debug.Print IsObject(5)
+End Sub
+"#);
+    assert_eq!(out, vec!["True", "True", "False", "False", "False"]);
+}
+
+#[test]
+fn bug32_bounds_of_a_non_array_raise_13() {
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim r
+    r = UBound(5)
+    Debug.Print "U=" & Err.Number
+    Err.Clear
+    r = LBound("x")
+    Debug.Print "L=" & Err.Number
+End Sub
+"#);
+    assert_eq!(out, vec!["U=13", "L=13"]);
+}
+
+#[test]
+fn bug33_concat_treats_null_as_empty_string() {
+    // Excel: "a" & Null is "a", not "aNull" and not Null.
+    let out = run(r#"
+Sub Main()
+    Debug.Print "[" & ("a" & Null) & "]"
+    Debug.Print "[" & (Null & "b") & "]"
+    Debug.Print "[" & (Null & Null) & "]"
+    Debug.Print IsNull(Null + 1)
+End Sub
+"#);
+    assert_eq!(out[0], "[a]", "& skips Null on the right");
+    assert_eq!(out[1], "[b]", "& skips Null on the left");
+    assert_eq!(out[2], "[]", "Null & Null is an empty string");
+    assert_eq!(out[3], "True", "but + still propagates Null");
+}
+
+#[test]
+fn iif_evaluates_both_branches_like_excel() {
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim r
+    r = IIf(True, 1, 1 / 0)
+    Debug.Print "err=" & Err.Number
+    Err.Clear
+    r = IIf(True, "a", "b")
+    Debug.Print r
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec!["err=11", "a"],
+        "the unused branch is still evaluated"
+    );
+}
+
+#[test]
+fn type_checks_still_work_on_the_happy_path() {
+    let out = run(r#"
+Sub Main()
+    Dim v, n As Long, a(3) As Long
+    Debug.Print IsEmpty(v)
+    Debug.Print IsNull(Null)
+    Debug.Print IsNumeric("5")
+    Debug.Print IsNumeric("abc")
+    Debug.Print IsDate("2024-03-15")
+    Debug.Print IsArray(a)
+    Debug.Print IsArray(n)
+    Debug.Print TypeName(n)
+    Debug.Print TypeName(Empty)
+    Debug.Print VarType(n)
+    Debug.Print VarType(Empty)
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec!["True", "True", "True", "False", "True", "True", "False", "Long", "Empty", "3", "0"]
+    );
+}

@@ -40,6 +40,22 @@ disagreed with Excel.
 | 28 | date parse errors → Err 1 | **FIXED** — Err 13 |
 | 29 | `TimeValue("25:00")` wrapped silently | **FIXED** — Err 13 |
 | 30 | bad `DateAdd`/`DateDiff` interval → 1 | **FIXED** — Err 5 |
+| 31 | `IsObject(Nothing)` = False | **FIXED** — True |
+| 32 | `UBound`/`LBound` on non-array → Err 1 | **FIXED** — Err 13 |
+| 33 | `"a" & Null` = `"aNull"` | **FIXED** — `"a"` |
+| 34 | (`&` fix had to be placed **before** null-propagation) | see note |
+
+**Bug 33 note:** the fix had to go *before* the general null check in
+`eval_binop`, because that check returns `Null` for **every** operator.
+First attempt put the concat branch inside the `match` — unreachable
+dead code that compiled fine and changed nothing. Checking the actual
+output rather than assuming the edit worked caught it.
+
+Bugs 31-33 came from `docs/ai/builtins/typecheck/`. Every claim was
+verified against the binary, and three against Microsoft's documentation:
+`IsObject` ("returns True even if the variable has been set to Nothing"),
+`Len` (bytes for a typed variable, characters for a Variant), and the
+`&` operator's handling of `Null`.
 
 Bugs 9-23 were found while writing `docs/ai/builtins/strings/`; 24-30
 while writing `docs/ai/builtins/dates/`. Same method every time: execute
@@ -137,6 +153,24 @@ type tag, which is architectural. Documented in `csng.md`.
 `Debug.Print True` prints `True`, not `-1`. This **matches Excel**. The
 first draft of `ai-workflow.md` claimed otherwise; the binary was right
 and the doc was corrected.
+
+---
+
+## Documentation corrections (not emulator bugs)
+
+Three claims in the first draft of `docs/ai/` were **wrong about Excel**,
+not wrong about the emulator. They were found by checking Microsoft's
+documentation and by the user pushing back. Recorded so nobody repeats
+them.
+
+| Claim I made | Reality |
+|---|---|
+| `Len(CLng(1))` = **4** in Excel | **1**. `CLng(1)` is an *expression*, so Excel treats it as a Variant and returns the character count. The byte size (4) applies only to a **typed variable**: `Dim i As Long : Len(i)` = 4. |
+| `Debug.Print True` prints `-1` | Prints `True` (the word). The numeric value *is* -1, and Excel prints the word too. |
+| `TypeName(Range("A1"))` = `"Range"` | `"Object"` — the stub has no type name. |
+
+The emulator is **correct** for `Len(expression)`. The remaining real
+difference is `Len(typedVariable)`, documented in `strings/len.md`.
 
 ---
 
