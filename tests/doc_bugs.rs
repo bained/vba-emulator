@@ -616,3 +616,164 @@ End Sub
         vec!["2024-03-15", "15.03.2024", "Friday", "Mar", "March"]
     );
 }
+// ── BUG 24-29: date functions ─────────────────────────────────────────
+
+#[test]
+fn bug24_dateserial_accepts_time_arguments() {
+    // Excel: DateSerial(y, m, d, h, min, s) — 4 to 6 arguments.
+    let out = run(r#"
+Sub Main()
+    Debug.Print CDbl(DateSerial(2024, 1, 1))
+    Debug.Print CDbl(DateSerial(2024, 1, 1, 1, 30))
+    Debug.Print CDbl(DateSerial(2024, 1, 1, 12, 0, 0))
+    Debug.Print Format(DateSerial(2024, 1, 1, 1, 30), "yyyy-mm-dd hh:nn")
+End Sub
+"#);
+    assert_eq!(out[0], "45292", "no time arguments");
+    assert_eq!(out[1], "45292.0625", "1h30m is 0.0625 of a day");
+    assert_eq!(out[2], "45292.5", "noon is half a day");
+    assert_eq!(out[3], "2024-01-01 01:30");
+}
+
+#[test]
+fn bug25_datediff_hours_truncate_not_round() {
+    // Excel: DateDiff("h", a, a+90min) = 1, not 2.
+    let out = run(r#"
+Sub Main()
+    Dim a As Date
+    a = DateSerial(2024, 1, 1)
+    Debug.Print DateDiff("h", a, a + TimeSerial(1, 30, 0))
+    Debug.Print DateDiff("n", a, a + TimeSerial(1, 30, 0))
+    Debug.Print DateDiff("s", a, a + TimeSerial(1, 30, 0))
+    Debug.Print DateDiff("h", a, a + TimeSerial(2, 0, 0))
+End Sub
+"#);
+    assert_eq!(out[0], "1", "90 minutes is 1 whole hour");
+    assert_eq!(out[1], "90");
+    assert_eq!(out[2], "5400");
+    assert_eq!(out[3], "2", "exactly 2 hours is 2");
+}
+
+#[test]
+fn bug25_datediff_does_not_lose_exact_boundaries() {
+    // Float error: 0.0625 * 86400 can be 5399.999999999999, truncating to 5399.
+    let out = run(r#"
+Sub Main()
+    Dim d As Date
+    d = DateSerial(2024, 1, 1)
+    Debug.Print DateDiff("s", d, DateAdd("n", 5, d))
+    Debug.Print DateDiff("n", d, DateAdd("h", 2, d))
+    Debug.Print DateDiff("h", d, DateAdd("d", 7, d))
+End Sub
+"#);
+    assert_eq!(out, vec!["300", "120", "168"]);
+}
+
+#[test]
+fn bug26_monthname_and_weekdayname_raise_5_out_of_range() {
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim r
+    r = MonthName(0)
+    Debug.Print "M0=" & Err.Number
+    Err.Clear
+    r = MonthName(13)
+    Debug.Print "M13=" & Err.Number
+    Err.Clear
+    r = WeekdayName(0)
+    Debug.Print "W0=" & Err.Number
+    Err.Clear
+    r = WeekdayName(8)
+    Debug.Print "W8=" & Err.Number
+    Err.Clear
+    Debug.Print MonthName(1) & "/" & WeekdayName(1)
+End Sub
+"#);
+    assert_eq!(out, vec!["M0=5", "M13=5", "W0=5", "W8=5", "January/Sunday"]);
+}
+
+#[test]
+fn bug27_date_errors_are_13_not_1() {
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim r
+    r = DateValue("not a date")
+    Debug.Print "DV=" & Err.Number
+    Err.Clear
+    r = CDate("not a date")
+    Debug.Print "CD=" & Err.Number
+    Err.Clear
+    r = TimeValue("not a time")
+    Debug.Print "TV=" & Err.Number
+End Sub
+"#);
+    assert_eq!(out, vec!["DV=13", "CD=13", "TV=13"]);
+}
+
+#[test]
+fn bug28_timevalue_rejects_out_of_range_time() {
+    // Excel: TimeValue("25:00") is Err 13, not 01:00.
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim r
+    r = TimeValue("25:00")
+    Debug.Print "25=" & Err.Number
+    Err.Clear
+    r = TimeValue("10:75")
+    Debug.Print "75=" & Err.Number
+    Err.Clear
+    Debug.Print CDbl(TimeValue("23:59:59")) < 1
+End Sub
+"#);
+    assert_eq!(out, vec!["25=13", "75=13", "True"]);
+}
+
+#[test]
+fn bug29_bad_interval_raises_5() {
+    let out = run(r#"
+Sub Main()
+    On Error Resume Next
+    Dim r
+    r = DateAdd("x", 1, DateSerial(2024, 1, 1))
+    Debug.Print "Add=" & Err.Number
+    Err.Clear
+    r = DateDiff("x", DateSerial(2024, 1, 1), DateSerial(2024, 1, 2))
+    Debug.Print "Diff=" & Err.Number
+End Sub
+"#);
+    assert_eq!(out, vec!["Add=5", "Diff=5"]);
+}
+
+#[test]
+fn date_functions_still_work_on_the_happy_path() {
+    let out = run(r#"
+Sub Main()
+    Dim d As Date
+    d = DateSerial(2024, 3, 15)
+    Debug.Print Year(d) & "-" & Month(d) & "-" & Day(d)
+    Debug.Print Weekday(d)
+    Debug.Print Weekday(d, vbMonday)
+    Debug.Print DateDiff("d", DateSerial(2024, 1, 1), DateSerial(2024, 3, 1))
+    Debug.Print DateDiff("m", DateSerial(2024, 1, 15), DateSerial(2024, 4, 14))
+    Debug.Print Format(DateAdd("m", 1, DateSerial(2024, 1, 31)), "yyyy-mm-dd")
+    Debug.Print Format(DateAdd("d", 10, d), "yyyy-mm-dd")
+    Debug.Print MonthName(3) & "/" & WeekdayName(6)
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec![
+            "2024-3-15",
+            "6",
+            "5",
+            "60",
+            "3",
+            "2024-02-29",
+            "2024-03-25",
+            "March/Friday"
+        ]
+    );
+}

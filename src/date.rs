@@ -374,6 +374,11 @@ pub fn parse_date_str(s: &str) -> Option<f64> {
     // Само време: няма дата, но има `:` → `10:30:00` / `10:30 PM`.
     if time_part.is_none() && date_part.contains(':') && parse_date_ymd(date_part).is_none() {
         let (h, mi, se) = parse_hms(date_part)?;
+        // Excel: TimeValue("25:00") → Err 13. Без проверката 25:00 ставаше
+        // 01:00 тихо — виж `docs/ai/_FIXED.md`.
+        if !(0..=23).contains(&h) || !(0..=59).contains(&mi) || !(0..=59).contains(&se) {
+            return None;
+        }
         return Some((h as f64 * 3600.0 + mi as f64 * 60.0 + se as f64) / 86400.0);
     }
 
@@ -511,7 +516,8 @@ pub fn add_interval(
         "s" => date_serial_val + (n as f64) / 86400.0,
         other => {
             return Err(crate::error::VbaError::runtime(format!(
-                "DateAdd: unknown interval '{}' (expected yyyy/q/m/d/y/w/ww/h/n/s)",
+                "Err#5|DateAdd|Invalid procedure call or argument: unknown interval '{}' \
+                 (expected yyyy/q/m/d/y/w/ww/h/n/s)",
                 other
             )))
         }
@@ -544,17 +550,36 @@ pub fn diff_interval(
         "d" | "y" => (d2.floor() - d1.floor()) as i64,
         "w" => ((d2.floor() - d1.floor()) / 7.0) as i64,
         "ww" => week_diff(d1, d2, first_day),
-        "h" => ((d2 - d1) * 24.0).round() as i64,
-        "n" => ((d2 - d1) * 1440.0).round() as i64,
-        "s" => ((d2 - d1) * 86400.0).round() as i64,
+        // Excel: h/n/s ОТРЯЗВАТ към нула, не закръглят. `DateDiff("h", a, b)`
+        // за 90 минути е 1, не 2. Преди 1.0.1 се ползваше `.round()`.
+        //
+        // ⚠️ Нужен е малък епсилон: `d2 - d1` е float, а `0.0625 * 86400`
+        // може да даде 5399.999999999999 вместо 5400. Без епсилона точните
+        // граници се отрязват с 1 надолу. Епсилонът е относителен
+        // (1e-9 от общия брой секунди), не абсолютен.
+        "h" => trunc_time(d2 - d1, 24.0),
+        "n" => trunc_time(d2 - d1, 1440.0),
+        "s" => trunc_time(d2 - d1, 86400.0),
         other => {
             return Err(crate::error::VbaError::runtime(format!(
-                "DateDiff: unknown interval '{}'",
+                "Err#5|DateDiff|Invalid procedure call or argument: unknown interval '{}'",
                 other
             )))
         }
     };
     Ok(diff)
+}
+
+/// Отрязва `delta` дни към цяло число единици (`per_day` = 24 / 1440 / 86400).
+///
+/// `.trunc()` сам по себе си чупи точните граници заради float грешка:
+/// `DateDiff("s", d, DateAdd("n", 5, d))` дава 5399.999999999999 вместо 5400.
+/// Затова добавяме относителен епсилон 1e-9 преди отрязването. Това не влияе
+/// на реални разлики (1 наносекунда от 86400 секунди е ~1e-14 дни).
+fn trunc_time(delta_days: f64, per_day: f64) -> i64 {
+    let units = delta_days * per_day;
+    let eps = units.abs() * 1e-9;
+    (units + eps.signum() * eps.min(0.5)).trunc() as i64
 }
 
 /// Брой граници на седмици между две дати (VBA `DateDiff("ww", ...)`).

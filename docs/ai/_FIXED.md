@@ -33,9 +33,26 @@ disagreed with Excel.
 | 21 | `Format` named dates mangled | **FIXED** — `Lo0g 15ate` |
 | 22 | `String(3, 65)` = "666" | **FIXED** — "AAA" |
 | 23 | `Space(-1)` / `String(-1,..)` silent | **FIXED** — Err 5 |
+| 24 | `DateSerial` ignored h/m/s args | **FIXED** — 4-6 args accepted |
+| 25 | `DateDiff` h/n/s rounded | **FIXED** — truncates (+float epsilon) |
+| 26 | `MonthName`/`WeekdayName` → Err 1 | **FIXED** — Err 5 |
+| 27 | `WeekdayName` ignored firstdayofweek | **FIXED** — rotates the names |
+| 28 | date parse errors → Err 1 | **FIXED** — Err 13 |
+| 29 | `TimeValue("25:00")` wrapped silently | **FIXED** — Err 13 |
+| 30 | bad `DateAdd`/`DateDiff` interval → 1 | **FIXED** — Err 5 |
 
-Bugs 9-23 were all found while writing `docs/ai/builtins/strings/`, by
-executing every documented example and comparing with Excel.
+Bugs 9-23 were found while writing `docs/ai/builtins/strings/`; 24-30
+while writing `docs/ai/builtins/dates/`. Same method every time: execute
+the documented example, compare with Excel, fix the difference, lock it
+with a test.
+
+**The float-epsilon detail (bug 25):** `.trunc()` alone broke exact
+boundaries — `DateDiff("s", d, DateAdd("n", 5, d))` gave 5399 because
+`0.0625 * 86400` is `5399.999999999999`. But `.round()` was wrong in the
+other direction (90 minutes became 2 hours). The fix is `.trunc()` plus
+a relative 1e-9 epsilon. The existing integration test
+`date_diff_intervals` caught the first attempt — which is exactly what
+tests are for.
 
 ---
 

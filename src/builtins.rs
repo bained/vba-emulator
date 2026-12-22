@@ -1507,8 +1507,10 @@ fn now_serial() -> f64 {
 fn need_date(args: &[VbaValue], i: usize, fname: &str) -> VbaResult<f64> {
     let v = arg(args, i, fname)?;
     v.as_date_serial().ok_or_else(|| {
+        // Excel: несетируема дата → Err 13 (Type mismatch).
+        // Преди 1.0.1 беше 1. Виж `docs/ai/_FIXED.md`.
         VbaError::runtime(format!(
-            "{}: argument #{} is not a date ({})",
+            "Err#13|{}|Type mismatch: argument #{} is not a date ({})",
             fname,
             i + 1,
             v.type_name()
@@ -1585,12 +1587,31 @@ fn bi_weekday(args: &[VbaValue]) -> VbaResult<VbaValue> {
 fn bi_weekdayname(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let wd = arg(args, 0, "WeekdayName")?
         .as_int()
-        .ok_or_else(|| VbaError::runtime("WeekdayName: expected a number"))?;
+        .ok_or_else(|| VbaError::runtime("Err#13|WeekdayName|Type mismatch: expected a number"))?;
+    // Excel: WeekdayName извън 1..7 → Err 5. Преди 1.0.1 приемаше и
+    // връщаше Saturday за 0. Виж `docs/ai/_FIXED.md`.
+    if !(1..=7).contains(&wd) {
+        return Err(VbaError::runtime(
+            "Err#5|WeekdayName|Invalid procedure call or argument: weekday must be 1..7",
+        ));
+    }
     let abbreviate = args.get(1).map(|v| v.as_bool()).unwrap_or(false);
+    // `firstdayofweek` — трети аргумент. Ротира имената, така че
+    // WeekdayName(1, False, vbMonday) = "Monday".
+    //
+    // Преди 1.0.1 се ИГНОРИРАШЕ: винаги "Sunday" за 1. Виж `_FIXED.md`.
+    let first = args.get(2).and_then(|v| v.as_int()).unwrap_or(1);
+    if !(1..=7).contains(&first) {
+        return Err(VbaError::runtime(
+            "Err#5|WeekdayName|Invalid procedure call or argument: firstdayofweek must be 1..7",
+        ));
+    }
+    // `wd` е 1-based ОТНОСНО `first`. Вътрешно работим със "Sunday=1".
+    let sunday_based = (wd - 1 + (first - 1)).rem_euclid(7) + 1;
     let name = if abbreviate {
-        crate::date::weekday_name_short(wd)
+        crate::date::weekday_name_short(sunday_based)
     } else {
-        crate::date::weekday_name_full(wd)
+        crate::date::weekday_name_full(sunday_based)
     };
     Ok(VbaValue::Str(name.to_string()))
 }
@@ -1599,12 +1620,12 @@ fn bi_weekdayname(args: &[VbaValue]) -> VbaResult<VbaValue> {
 fn bi_monthname(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let m = arg(args, 0, "MonthName")?
         .as_int()
-        .ok_or_else(|| VbaError::runtime("MonthName: expected a number"))?;
+        .ok_or_else(|| VbaError::runtime("Err#13|MonthName|Type mismatch: expected a number"))?;
     if !(1..=12).contains(&m) {
-        return Err(VbaError::runtime(format!(
-            "MonthName: month must be 1..12 (got {})",
-            m
-        )));
+        // Excel: Err 5. Преди 1.0.1 беше 1.
+        return Err(VbaError::runtime(
+            "Err#5|MonthName|Invalid procedure call or argument: month must be 1..12",
+        ));
     }
     let abbreviate = args.get(1).map(|v| v.as_bool()).unwrap_or(false);
     let name = if abbreviate {
@@ -1629,7 +1650,26 @@ fn bi_dateserial(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let m = need_num(args, 1, "DateSerial")? as i64;
     let d = need_num(args, 2, "DateSerial")? as i64;
     // VBA навива извънредните месеци/дни: DateSerial(2024, 13, 1) = 2025-01-01.
-    Ok(VbaValue::Date(crate::date::overflow_serial(y, m, d)))
+    let mut serial = crate::date::overflow_serial(y, m, d);
+    // Excel приема и час/минута/секунда (4-6 аргумента):
+    //   DateSerial(2024, 1, 1, 1, 30) = 45292.0625
+    //
+    // Преди 1.0.1 те се ИГНОРИРАХА тихо — виж `docs/ai/_FIXED.md` BUG 24.
+    if args.len() >= 4 {
+        let h = need_num(args, 3, "DateSerial")? as i64;
+        let mi = if args.len() >= 5 {
+            need_num(args, 4, "DateSerial")? as i64
+        } else {
+            0
+        };
+        let se = if args.len() >= 6 {
+            need_num(args, 5, "DateSerial")? as i64
+        } else {
+            0
+        };
+        serial += (h * 3600 + mi * 60 + se) as f64 / 86400.0;
+    }
+    Ok(VbaValue::Date(serial))
 }
 
 fn bi_timeserial(args: &[VbaValue]) -> VbaResult<VbaValue> {
