@@ -1,0 +1,137 @@
+# vba-emulator 1.0.0
+
+> A VBA interpreter that runs outside Excel. Parses and executes real VBA
+> source (.bas / .cls extracted from .xlsm) so you can test Excel macros
+> without opening Excel. 417 tests, 79 built-in functions, 110 constants,
+> 11 lint rules. MIT licensed.
+
+This file is the entry point for AI assistants. It is a map, not the
+content. Fetch only the files you need.
+
+Repository: https://github.com/bained/vba-emulator
+Human docs: https://bained.github.io/vba-emulator/
+Tutorial:   https://bained.github.io/vba-emulator/tutorial.html
+
+Every link below is absolute so that it works from any context (local
+clone, web fetch, chat upload). Inside the linked files, links are
+relative and work in the GitHub UI.
+
+## CRITICAL RULES — read before writing any VBA
+
+These are the behaviours AI models get wrong most often. All verified
+against the emulator and against real Excel.
+
+- `True` has the numeric value `-1`, not `1`. `CInt(True)` is `-1`,
+  `True + 0` is `-1`. `CStr(True)` is `"True"` and `Debug.Print True`
+  prints `True` (the word, as in Excel).
+- `False` has the numeric value `0`.
+- Integer division `\` truncates toward zero: `-7 \ 2` is `-3`.
+- `Mod` takes the sign of the dividend: `-7 Mod 3` is `-2`, `7 Mod -3` is `1`.
+- `CInt(2.5)` is `2` (banker's rounding), not `3`. Same for `CLng`, `Round`.
+- Integer `Not` is BITWISE: `Not -1` is `0`, `Not 10` is `-11`.
+  `If Not flags Then` does NOT mean "if flags is zero" for Integer/Long.
+- `&` concatenates, `&H...` is a hex literal. `"a" & &H10` is `"a16"`.
+- String comparison is case-sensitive by default (`Option Compare Binary`).
+- `Dim a(3)` declares 4 elements, indices 0..3.
+- `Nothing` (object), `Null` (null value) and `Empty` (uninitialized
+  Variant) are three different things.
+- There is NO `Application.*`, `Range`, `Worksheet`, `Workbook`,
+  `UserForm`, or Excel object model. See limits.md.
+
+## Quick start
+
+```
+vba-emulator hello.vba            # runs Sub Main
+vba-emulator hello.vba Compute    # runs Function Compute, prints result
+vba-emulator --lint hello.vba     # check only, no execution
+```
+
+## Documentation
+
+- [Overview](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/00-overview.md) — what the emulator is, in 2 minutes
+- [Installation](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/01-installation.md) — binary download or cargo build
+- [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
+- [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
+- [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
+- [Sandbox modes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `--sandbox off`, file access
+- [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `Shell`, `ShellWait`, `--allow-shell`
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L11
+- [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Dictionary, Collection, class modules
+
+### Syntax
+
+- [Statements](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/statements/_all.md)
+- [Operators](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/operators/_all.md)
+- [Keywords](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/keywords/_all.md)
+
+### Built-in functions — one file each
+
+Math (20): [Abs](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/abs.md) · [Atn](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/atn.md) · [CBool](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/cbool.md) · [CByte](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/cbyte.md) · [CDbl](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/cdbl.md) · [CInt](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/cint.md) · [CLng](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/clng.md) · [Cos](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/cos.md) · [CSng](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/csng.md) · [Exp](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/exp.md) · [Fix](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/fix.md) · [Hex](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/hex.md) · [Int](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/int.md) · [Log](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/log.md) · [Oct](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/oct.md) · [Round](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/round.md) · [Sgn](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/sgn.md) · [Sin](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/sin.md) · [Sqr](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/sqr.md) · [Tan](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/tan.md) · [Val](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/val.md)
+
+Random (2): [Rnd](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/rnd.md) · [Randomize](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/randomize.md)
+
+Strings (24): [Asc](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/asc.md) · [AscW](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/ascw.md) · [Chr](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/chr.md) · [ChrW](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/chrw.md) · [CStr](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/cstr.md) · [Format](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/format.md) · [InStr](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/instr.md) · [InStrRev](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/instrrev.md) · [Join](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/join.md) · [LCase](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/lcase.md) · [Left](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/left.md) · [Len](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/len.md) · [LTrim](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/ltrim.md) · [Mid](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/mid.md) · [Replace](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/replace.md) · [Right](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/right.md) · [RTrim](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/rtrim.md) · [Space](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/space.md) · [Split](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/split.md) · [StrComp](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/strcomp.md) · [String](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/string.md) · [StrReverse](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/strreverse.md) · [Trim](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/trim.md) · [UCase](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/ucase.md)
+
+Dates (20): [CDate](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/cdate.md) · [Date](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/date.md) · [DateAdd](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/dateadd.md) · [DateDiff](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/datediff.md) · [DateSerial](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/dateserial.md) · [DateValue](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/datevalue.md) · [Day](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/day.md) · [Hour](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/hour.md) · [Minute](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/minute.md) · [Month](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/month.md) · [MonthName](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/monthname.md) · [Now](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/now.md) · [Second](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/second.md) · [Time](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/time.md) · [Timer](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/timer.md) · [TimeSerial](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/timeserial.md) · [TimeValue](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/timevalue.md) · [Weekday](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/weekday.md) · [WeekdayName](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/weekdayname.md) · [Year](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/year.md)
+
+Type checks (11): [IIf](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/iif.md) · [IsArray](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/isarray.md) · [IsDate](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/isdate.md) · [IsEmpty](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/isempty.md) · [IsError](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/iserror.md) · [IsMissing](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/ismissing.md) · [IsNull](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/isnull.md) · [IsNumeric](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/isnumeric.md) · [IsObject](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/isobject.md) · [TypeName](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/typename.md) · [VarType](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/vartype.md)
+
+Arrays (3): [Array](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/array.md) · [LBound](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/lbound.md) · [UBound](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/ubound.md)
+
+Files (6): [Dir](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/dir.md) · [EOF](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/eof.md) · [FileLen](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/filelen.md) · [FileDateTime](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/filedatetime.md) · [FreeFile](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/freefile.md) · [GetAttr](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/getattr.md) · [Input](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/input.md) · [LOF](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/lof.md) · [Seek](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/seek.md)
+
+Misc (6): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/beep.md) · [DoEvents](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/doevents.md) · [Environ](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/environ.md) · [MsgBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/msgbox.md) · [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/shell.md) · [ShellWait](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/shellwait.md)
+
+### Aggregate files — read one instead of twenty
+
+- [All math](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/math/_all.md)
+- [All strings](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/strings/_all.md)
+- [All dates](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/dates/_all.md)
+- [All type checks](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/typecheck/_all.md)
+- [All arrays](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/_all.md)
+- [All files](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/_all.md)
+- [All misc](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/_all.md)
+
+### Constants and examples
+
+- [All 110 constants](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/_all.md)
+- [vbColor](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-color.md) · [vbMsgBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-msgbox.md) · [vb date/weekday](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-date.md) · [xl enums](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/xl-enums.md)
+- [Hello](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/hello.md) · [CSV](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/csv-processing.md) · [Text](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/text-transform.md) · [Dates](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/date-report.md) · [Dictionary](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/dictionary-usage.md) · [Class](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/class-module.md) · [Sort](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/array-sort.md)
+
+- **[Everything in one file](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/llms-full.txt)** — for chats that cannot fetch
+
+## Common lookups
+
+| Task | File |
+|---|---|
+| Write a first program | `01-installation.md` |
+| Know which flag to pass | `02-cli.md` |
+| Read/write a real file on disk | `03-sandbox.md` |
+| Run an external program | `04-shell.md` |
+| Format a number or date | `builtins/strings/format.md` |
+| Parse a date string | `builtins/dates/datevalue.md` |
+| Round a number properly | `builtins/math/round.md` (not `Int`) |
+| Work with a Dictionary | `06-objects.md` |
+| Check code before Excel | `05-lint.md` |
+| **What is not supported** | **`limits.md`** |
+| Make an AI write correct macros | `ai-workflow.md` |
+
+## Notes for AI models
+
+1. **Verify, do not assume.** Every code example here was executed and
+   its output captured. If you write VBA that "looks right", run it with
+   `vba-emulator file.vba` before claiming it works.
+
+2. **Do not invent the Excel API.** No `Range`, no `Cells`, no
+   `ActiveSheet`, no `Application`. See `limits.md`.
+
+3. **Error handling works.** `On Error GoTo`, `Err.Number`,
+   `Err.Description`, `Err.Raise`, `Resume`, `Resume Next`.
+   See `syntax/statements/on-error.md`.
+
+4. **`Debug.Print` is the only output.** No blocking `MsgBox`, no
+   `InputBox`, no console input.
+
+5. **Mention the trap.** When you answer, name the relevant gotcha
+   (e.g. "`CInt(2.5)` is 2, not 3"). The user is pasting into Excel.
+
