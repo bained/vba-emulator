@@ -572,6 +572,27 @@ fn lex_number(chars: &[char], mut i: usize, col: usize) -> VbaResult<(Token, usi
             i += 1;
         }
     }
+    // Scientific notation: `1E+20`, `1.5e-3`, `2E5`.
+    //
+    // Липсваше до 1.0.1: `1E+20` се парсваше като `1` + `E` + `+20` и гърмеше.
+    // Реален код го ползва (`1E+20` е идиоматично за Double). Виж
+    // `docs/ai/_FIXED.md` BUG 18.
+    if i < chars.len() && (chars[i] == 'E' || chars[i] == 'e') {
+        let mut j = i + 1;
+        // Необязателен знак.
+        if j < chars.len() && (chars[j] == '+' || chars[j] == '-') {
+            j += 1;
+        }
+        // Трябва да има поне една цифра след експонентата, иначе `E` е
+        // идентификатор/продължение на израз, не експонента.
+        if j < chars.len() && chars[j].is_ascii_digit() {
+            is_float = true;
+            i = j;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+        }
+    }
     let s: String = chars[start..i].iter().collect();
     // Суфикс за ТИП на литерала: `100#` (Double), `5!` (Single), `7@` (Currency),
     // `5&` (Long). Стойността не се променя — суфиксът само задава типа.
@@ -592,10 +613,16 @@ fn lex_number(chars: &[char], mut i: usize, col: usize) -> VbaResult<(Token, usi
                 .map_err(|_| VbaError::lexer(0, col, format!("invalid number {}", s)))?,
         )
     } else {
-        Token::Int(
-            s.parse()
-                .map_err(|_| VbaError::lexer(0, col, format!("invalid number {}", s)))?,
-        )
+        // Цяло число, но само ако се побира в i64. `1E+20` (scientific, но
+        // is_float вече го хваща) и `999999999999999999999` не се побират —
+        // тогава е Float. Иначе `as i64` satur-ва и дава i64::MAX тихо.
+        match s.parse::<i64>() {
+            Ok(v) => Token::Int(v),
+            Err(_) => Token::Float(
+                s.parse()
+                    .map_err(|_| VbaError::lexer(0, col, format!("invalid number {}", s)))?,
+            ),
+        }
     };
     Ok((tok, i, col + (i - start)))
 }

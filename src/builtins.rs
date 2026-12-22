@@ -412,20 +412,38 @@ fn bi_fix(args: &[VbaValue]) -> VbaResult<VbaValue> {
 }
 
 fn bi_len(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    Ok(VbaValue::Int(
-        arg(args, 0, "Len")?.as_string().chars().count() as i64,
-    ))
+    let v = arg(args, 0, "Len")?;
+    // Excel: Len(Null) → Null (не 0, не 4). Пропуснато до 1.0.1.
+    if matches!(v, VbaValue::Null) {
+        return Ok(VbaValue::Null);
+    }
+    Ok(VbaValue::Int(v.as_string().chars().count() as i64))
 }
 
 fn bi_left(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Left")?.as_string();
-    let n = need_num(args, 1, "Left")?.max(0.0) as usize;
+    let raw = need_num(args, 1, "Left")?;
+    // Excel: Left(s, -1) → Err 5 (Invalid procedure call or argument).
+    // Преди 1.0.1 се приемаше за 0 и връщаше "".
+    if raw < 0.0 {
+        return Err(VbaError::runtime(
+            "Err#5|Left|Invalid procedure call or argument: length < 0",
+        ));
+    }
+    let n = raw as usize;
     Ok(VbaValue::Str(s.chars().take(n).collect()))
 }
 
 fn bi_right(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Right")?.as_string();
-    let n = need_num(args, 1, "Right")?.max(0.0) as usize;
+    let raw = need_num(args, 1, "Right")?;
+    // Excel: Right(s, -1) → Err 5.
+    if raw < 0.0 {
+        return Err(VbaError::runtime(
+            "Err#5|Right|Invalid procedure call or argument: length < 0",
+        ));
+    }
+    let n = raw as usize;
     let chars: Vec<char> = s.chars().collect();
     let start = chars.len().saturating_sub(n);
     Ok(VbaValue::Str(chars[start..].iter().collect()))
@@ -433,11 +451,26 @@ fn bi_right(args: &[VbaValue]) -> VbaResult<VbaValue> {
 
 fn bi_mid(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Mid")?.as_string();
-    let start = need_num(args, 1, "Mid")?.max(1.0) as usize; // 1-based
+    let raw_start = need_num(args, 1, "Mid")?;
+    // Excel: Mid(s, 0) и Mid(s, -1) → Err 5. Преди 1.0.1 се приемаше за 1
+    // и връщаше целия низ — тиха разлика.
+    if raw_start < 1.0 {
+        return Err(VbaError::runtime(
+            "Err#5|Mid|Invalid procedure call or argument: start < 1",
+        ));
+    }
+    let start = raw_start as usize; // 1-based
     let chars: Vec<char> = s.chars().collect();
     let from = start.saturating_sub(1);
     let result = if args.len() >= 3 {
-        let n = need_num(args, 2, "Mid")?.max(0.0) as usize;
+        let raw_n = need_num(args, 2, "Mid")?;
+        // Excel: отрицателна дължина → Err 5.
+        if raw_n < 0.0 {
+            return Err(VbaError::runtime(
+                "Err#5|Mid|Invalid procedure call or argument: length < 0",
+            ));
+        }
+        let n = raw_n as usize;
         chars[from.min(chars.len())..(from + n).min(chars.len())]
             .iter()
             .collect()
@@ -467,17 +500,105 @@ fn bi_rtrim(args: &[VbaValue]) -> VbaResult<VbaValue> {
 
 /// VBA `Replace(expr, find, replace [, start [, count [, compare]]])`.
 /// Поддържаме първите 3 задължителни аргумента; start/count/compare се игнорират.
+/// VBA `Replace(expression, find, replace [, start [, count [, compare]]])`.
+///
+/// `start` е **1-базиран** (първият знак е 1). `count` = -1 означава „всички“.
+/// `start > Len` връща целия низ непроменен.
+///
+/// Преди 1.0.1 `start` и `count` се игнорираха — `Replace("aXbXc", "X", "-", 1, 1)`
+/// връщаше `"a-b-c"` вместо `"a-bXc"`. Виж `docs/ai/_FIXED.md`.
 fn bi_replace(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Replace")?.as_string();
     let find = arg(args, 1, "Replace")?.as_string();
     let repl = arg(args, 2, "Replace")?.as_string();
-    if find.is_empty() {
+    // start (1-based, default 1)
+    let start = if args.len() >= 4 {
+        args[3].as_int().unwrap_or(1).max(1) as usize
+    } else {
+        1
+    };
+    // count (default -1 = all)
+    let count = if args.len() >= 5 {
+        args[4].as_int().unwrap_or(-1)
+    } else {
+        -1
+    };
+    // compare: vbBinaryCompare = 0, vbTextCompare = 1
+    let text_compare = if args.len() >= 6 {
+        args[5].as_int().unwrap_or(0) == 1
+    } else {
+        false
+    };
+
+    if find.is_empty() || count == 0 {
         return Ok(VbaValue::Str(s));
     }
-    Ok(VbaValue::Str(s.replace(&find, &repl)))
+    // `start` е в знаци, не в байтове. Работим със знакови индекси.
+    let chars: Vec<char> = s.chars().collect();
+    if start > chars.len() {
+        return Ok(VbaValue::Str(s));
+    }
+    let prefix: String = chars[..start - 1].iter().collect();
+    let rest: String = chars[start - 1..].iter().collect();
+
+    let max = if count < 0 {
+        usize::MAX
+    } else {
+        count as usize
+    };
+    let mut out = String::with_capacity(s.len());
+    let mut done = 0usize;
+
+    if text_compare {
+        // Сравнение без регистър: търсим с lowercase и режем по дължина в знаци.
+        let hay_l: Vec<char> = rest.to_lowercase().chars().collect();
+        let needle_l: Vec<char> = find.to_lowercase().chars().collect();
+        let mut i = 0usize;
+        while i < hay_l.len() {
+            let hit = done < max
+                && needle_l.len() <= hay_l.len() - i
+                && hay_l[i..i + needle_l.len()] == needle_l[..];
+            if hit {
+                out.push_str(&repl);
+                i += needle_l.len();
+                done += 1;
+            } else {
+                // Използваме ОРИГИНАЛНИЯ знак, не lowercase.
+                let orig: Vec<char> = rest.chars().collect();
+                out.push(orig[i]);
+                i += 1;
+            }
+        }
+    } else {
+        let mut i = 0usize;
+        let n = rest.len();
+        let fl = find.len();
+        while i < n {
+            let hit = done < max && rest[i..].starts_with(&find);
+            if hit && fl > 0 {
+                out.push_str(&repl);
+                i += fl;
+                done += 1;
+            } else {
+                // Взимаме цял знак (UTF-8), не байт.
+                let ch = rest[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    Ok(VbaValue::Str(prefix + &out))
 }
 
-/// VBA `Split(expr [, delimiter [, limit [, compare]]])` → Variant() масив (0-based).
+/// VBA `Split(expression [, delimiter [, limit [, compare]]])` → Variant() масив (0-based).
+///
+/// - `delimiter` по подразбиране е `" "` (интервал).
+/// - `limit` = максимален брой **елементи** (не разделяния). `limit = -1` (или
+///   пропуснат) = без ограничение. `limit = 2` на `"a,b,c"` дава `["a", "b,c"]`.
+/// - `compare` = `vbBinaryCompare` (0, по подразбиране) или `vbTextCompare` (1).
+///
+/// Преди 1.0.1 `limit` и `compare` се игнорираха, а `Split("")` връщаше
+/// празен масив вместо `[""]`. Виж `docs/ai/_FIXED.md`.
 fn bi_split(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Split")?.as_string();
     let delim = if args.len() >= 2 {
@@ -485,13 +606,92 @@ fn bi_split(args: &[VbaValue]) -> VbaResult<VbaValue> {
     } else {
         " ".to_string()
     };
-    let parts: Vec<VbaValue> = if delim.is_empty() {
-        s.chars().map(|c| VbaValue::Str(c.to_string())).collect()
+    let limit = if args.len() >= 3 {
+        args[2].as_int().unwrap_or(-1)
     } else {
-        s.split(&delim)
-            .map(|p| VbaValue::Str(p.to_string()))
-            .collect()
+        -1
     };
+    let text_compare = if args.len() >= 4 {
+        args[3].as_int().unwrap_or(0) == 1
+    } else {
+        false
+    };
+
+    // VBA: Split("") → масив с ЕДИН празен низ, а не празен масив.
+    if s.is_empty() {
+        let parts = vec![VbaValue::Str(String::new())];
+        return Ok(VbaValue::Array(std::rc::Rc::new(std::cell::RefCell::new(
+            crate::value::VbaArrayData::with_lb(0, parts),
+        ))));
+    }
+
+    // `limit` е в елементи. 0 → празен масив.
+    if limit == 0 {
+        return Ok(VbaValue::Array(std::rc::Rc::new(std::cell::RefCell::new(
+            crate::value::VbaArrayData::with_lb(0, Vec::new()),
+        ))));
+    }
+
+    let mut parts: Vec<VbaValue> = Vec::new();
+    if delim.is_empty() {
+        parts = s.chars().map(|c| VbaValue::Str(c.to_string())).collect();
+    } else if text_compare {
+        // Търсене без регистър, но резултатът запазва оригинала.
+        let lowered = s.to_lowercase();
+        let needle = delim.to_lowercase();
+        let mut start = 0usize;
+        let mut found = 0i64;
+        let stop_after = if limit > 0 { limit - 1 } else { i64::MAX };
+        let mut byte_start = 0usize;
+        while found < stop_after {
+            match lowered[start..].find(&needle) {
+                Some(rel) => {
+                    let abs = start + rel;
+                    // Границите на съвпадението в ОРИГИНАЛНИЯ низ.
+                    let before: String = lowered[..abs].chars().collect();
+                    let nchars = before.chars().count();
+                    let after: String = lowered[..abs + needle.len()].chars().collect();
+                    let endchars = after.chars().count();
+                    let o_start: usize = s
+                        .char_indices()
+                        .nth(nchars)
+                        .map(|(b, _)| b)
+                        .unwrap_or(s.len());
+                    let o_end: usize = s
+                        .char_indices()
+                        .nth(endchars)
+                        .map(|(b, _)| b)
+                        .unwrap_or(s.len());
+                    parts.push(VbaValue::Str(s[byte_start..o_start].to_string()));
+                    byte_start = o_end;
+                    start = abs + needle.len();
+                    found += 1;
+                }
+                None => break,
+            }
+        }
+        parts.push(VbaValue::Str(s[byte_start..].to_string()));
+    } else {
+        let mut iter = s.split(&delim);
+        let stop_after = if limit > 0 { limit - 1 } else { i64::MAX };
+        let mut collected = 0i64;
+        while collected < stop_after {
+            match iter.next() {
+                Some(p) => {
+                    parts.push(VbaValue::Str(p.to_string()));
+                    collected += 1;
+                }
+                None => break,
+            }
+        }
+        // Остатъкът е ЕДИН елемент (затова `limit` реже по елементи, не по
+        // разделяния — това е разликата с повечето езици).
+        let rest: Vec<&str> = iter.collect();
+        if !rest.is_empty() {
+            parts.push(VbaValue::Str(rest.join(&delim)));
+        }
+    }
+
     Ok(VbaValue::Array(std::rc::Rc::new(std::cell::RefCell::new(
         crate::value::VbaArrayData::with_lb(0, parts),
     ))))
@@ -533,12 +733,31 @@ fn bi_join(args: &[VbaValue]) -> VbaResult<VbaValue> {
 ///   InStr(1, "Hello", "L")                  -> 0
 ///   InStr(1, "Hello", "L", vbTextCompare)   -> 3
 fn bi_instr(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    // VBA allows both `InStr(s, sub)` and `InStr(start, s, sub [, compare])`.
-    // The 3-argument form starts with a number; the 2-argument form starts
-    // with a string. That is how we tell them apart.
-    let (start, hay, needle, compare) = if args.len() >= 3 {
+    // VBA allows both `InStr(s, sub [, compare])` and
+    // `InStr(start, s, sub [, compare])`.
+    //
+    // Формата се определя от ТИПА на първия аргумент, не от броя:
+    //   InStr(число, s, sub)   → start-форма
+    //   InStr(s, sub, compare) → 3-аргументна основна форма
+    //
+    // Преди 1.0.1 се гледаше само броят (`args.len() >= 3`), затова
+    // `InStr("Hello", "L", vbTextCompare)` гърмеше с
+    // "argument #1 is not a number". Виж `docs/ai/_FIXED.md`.
+    let first_is_number = matches!(
+        args.first(),
+        Some(VbaValue::Int(_)) | Some(VbaValue::Float(_)) | Some(VbaValue::Bool(_))
+    );
+
+    let (start, hay, needle, compare) = if first_is_number && args.len() >= 3 {
+        let s = need_num(args, 0, "InStr")?;
+        // Excel: InStr(0, ...) → Err 5 (Invalid procedure call or argument).
+        if s < 1.0 {
+            return Err(VbaError::runtime(
+                "Err#5|InStr|Invalid procedure call or argument: start must be >= 1",
+            ));
+        }
         (
-            need_num(args, 0, "InStr")?.max(1.0) as usize,
+            s as usize,
             arg(args, 1, "InStr")?.as_string(),
             arg(args, 2, "InStr")?.as_string(),
             args.get(3).and_then(|v| v.as_int()).unwrap_or(0),
@@ -548,7 +767,7 @@ fn bi_instr(args: &[VbaValue]) -> VbaResult<VbaValue> {
             1,
             arg(args, 0, "InStr")?.as_string(),
             arg(args, 1, "InStr")?.as_string(),
-            0,
+            args.get(2).and_then(|v| v.as_int()).unwrap_or(0),
         )
     };
 
@@ -588,13 +807,19 @@ fn find_at(hay: &str, needle: &str, start: usize, ignore_case: bool) -> Option<u
 }
 
 /// VBA `InStrRev(string1, string2 [, start [, compare]])` — търси отзад напред.
+///
+/// ⚠️ `start` е **третият** аргумент (различен ред от `InStr`), и е 1-базиран.
+/// Търсенето започва от този знак и върви назад. `start = -1` (или пропуснат)
+/// означава от края.
+///
+/// Преди 1.0.1 `start` се игнорираше — виж `docs/ai/_FIXED.md`.
 fn bi_instrrev(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let hay = arg(args, 0, "InStrRev")?.as_string();
     let needle = arg(args, 1, "InStrRev")?.as_string();
     let compare = args.get(3).and_then(|v| v.as_int()).unwrap_or(0);
     let h: Vec<char> = hay.chars().collect();
     let n: Vec<char> = needle.chars().collect();
-    if n.len() > h.len() {
+    if n.len() > h.len() || n.is_empty() {
         return Ok(VbaValue::Int(0));
     }
     let norm = |c: char| {
@@ -604,7 +829,26 @@ fn bi_instrrev(args: &[VbaValue]) -> VbaResult<VbaValue> {
             c
         }
     };
-    let last = h.len() - n.len();
+    // `start` е 1-based и ограничава КРАЯ на търсения прозорец.
+    // `start = -1` или липсващ → до края на низа.
+    // `start = 0` → Excel: Err 5.
+    let start = match args.get(2).and_then(|v| v.as_int()) {
+        Some(s) if s == 0 => {
+            return Err(VbaError::runtime(
+                "Err#5|InStrRev|Invalid procedure call or argument: start cannot be 0",
+            ))
+        }
+        Some(s) if s > 0 => (s as usize).min(h.len()),
+        _ => h.len(),
+    };
+    if start == 0 {
+        return Ok(VbaValue::Int(0));
+    }
+    // Последен валиден начален индекс, който се побира в прозореца `..start`.
+    let last = match start.checked_sub(n.len()) {
+        Some(v) => v,
+        None => return Ok(VbaValue::Int(0)),
+    };
     for i in (0..=last).rev() {
         if (0..n.len()).all(|k| norm(h[i + k]) == norm(n[k])) {
             return Ok(VbaValue::Int((i + 1) as i64));
@@ -615,15 +859,36 @@ fn bi_instrrev(args: &[VbaValue]) -> VbaResult<VbaValue> {
 
 /// VBA `String(number, character)` → повторения.
 fn bi_string(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    let n = need_num(args, 0, "String")?.max(0.0) as usize;
-    let c = arg(args, 1, "String")?.as_string();
-    let ch = c.chars().next().unwrap_or(' ');
+    let raw = need_num(args, 0, "String")?;
+    // Excel: String(-1, ...) → Err 5.
+    if raw < 0.0 {
+        return Err(VbaError::runtime(
+            "Err#5|String|Invalid procedure call or argument: negative count",
+        ));
+    }
+    let n = raw as usize;
+    let v = arg(args, 1, "String")?;
+    // VBA: ако character е ЧИСЛО, то е код (String(3, 65) = "AAA").
+    // Ако е низ, се взима първият му знак.
+    // Преди 1.0.1 числото се стрингифицираше → String(3, 65) даваше "666".
+    let ch = match &v {
+        VbaValue::Int(i) => char::from_u32((*i).clamp(0, 255) as u32).unwrap_or(' '),
+        VbaValue::Float(f) => char::from_u32((*f as i64).clamp(0, 255) as u32).unwrap_or(' '),
+        other => other.as_string().chars().next().unwrap_or(' '),
+    };
     Ok(VbaValue::Str(std::iter::repeat(ch).take(n).collect()))
 }
 
 /// VBA `Space(number)` → n интервала.
 fn bi_space(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    let n = need_num(args, 0, "Space")?.max(0.0) as usize;
+    let raw = need_num(args, 0, "Space")?;
+    // Excel: Space(-1) → Err 5.
+    if raw < 0.0 {
+        return Err(VbaError::runtime(
+            "Err#5|Space|Invalid procedure call or argument: negative count",
+        ));
+    }
+    let n = raw as usize;
     Ok(VbaValue::Str(" ".repeat(n)))
 }
 
@@ -725,12 +990,16 @@ fn bi_lcase(args: &[VbaValue]) -> VbaResult<VbaValue> {
 }
 
 fn bi_chr(args: &[VbaValue]) -> VbaResult<VbaValue> {
-    let n = need_num(args, 0, "Chr")?.max(0.0) as u32;
-    // NOTE: real VBA `Chr` is ANSI (0-255, the current code page) and `ChrW` is
-    // Unicode. We are an internal UTF-8 interpreter, so `Chr` handles the code
-    // point directly; for ASCII the two are identical, and for 128-255 the
-    // Unicode code point is what a modern VBA host gives you anyway.
-    let ch = char::from_u32(n).unwrap_or('\u{FFFD}');
+    let raw = need_num(args, 0, "Chr")?;
+    // Excel: `Chr` приема 0..255 (ANSI). Извън това → Err 5
+    // (Invalid procedure call or argument). Преди 1.0.1 `Chr(300)` работеше
+    // и връщаше Unicode знака — виж `docs/ai/_FIXED.md`.
+    if !(0.0..=255.0).contains(&raw) {
+        return Err(VbaError::runtime(
+            "Err#5|Chr|Invalid procedure call or argument: code must be in 0..255",
+        ));
+    }
+    let ch = char::from_u32(raw as u32).unwrap_or('\u{FFFD}');
     Ok(VbaValue::Str(ch.to_string()))
 }
 
@@ -746,9 +1015,17 @@ fn bi_chrw(args: &[VbaValue]) -> VbaResult<VbaValue> {
 
 fn bi_asc(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let s = arg(args, 0, "Asc")?.as_string();
-    Ok(VbaValue::Int(
-        s.chars().next().map(|c| c as i64).unwrap_or(0),
-    ))
+    // Excel: Asc("") → Err 5 (Invalid procedure call or argument).
+    // Преди 1.0.1 връщаше 0.
+    let ch = match s.chars().next() {
+        Some(c) => c,
+        None => {
+            return Err(VbaError::runtime(
+                "Err#5|Asc|Invalid procedure call or argument: empty string",
+            ))
+        }
+    };
+    Ok(VbaValue::Int(ch as i64))
 }
 
 /// VBA `AscW(string)` — Unicode code point of the first character.
@@ -862,6 +1139,11 @@ fn bi_format(args: &[VbaValue]) -> VbaResult<VbaValue> {
         return Ok(VbaValue::Str(val.as_string()));
     }
     let fmt = arg(args, 1, "Format")?.as_string();
+    // Named date/time формати → конкретен формат с токени. Excel ги приема
+    // и ги форматира по локала; ние ползваме фиксиран ISO-подобен вид.
+    // Преди 1.0.1 `Format(d, "Long Date")` минаваше през токен-парсера и
+    // даваше "Lo0g 15ate". Виж `docs/ai/_FIXED.md` BUG 21.
+    let fmt = expand_named_date_format(&fmt);
     match val {
         VbaValue::Date(d) => Ok(VbaValue::Str(crate::date::format_date_serial(d, &fmt))),
         VbaValue::Int(_) | VbaValue::Float(_) => {
@@ -879,19 +1161,149 @@ fn bi_format(args: &[VbaValue]) -> VbaResult<VbaValue> {
     }
 }
 
-/// Дали форматът съдържа date/time токени (`y`, `d`, `h`, `n`, `s`, `mmm`, `AM/PM`).
+/// Преобразува named date/time формат в конкретен токен-формат.
+///
+/// Excel форматира named форматите по локала. Емулаторът няма локал,
+/// затова ползва фиксиран, чети-се-веднага вид. Това е **документирана
+/// разлика**, не бъг — но е много по-добре от `"Lo0g 15ate"`.
+fn expand_named_date_format(fmt: &str) -> String {
+    match fmt.trim().to_lowercase().as_str() {
+        "long date" => "dddd, mmmm d, yyyy".to_string(),
+        "short date" => "dd/mm/yyyy".to_string(),
+        "medium date" => "dd-mmm-yyyy".to_string(),
+        "long time" => "hh:mm:ss".to_string(),
+        "short time" => "hh:mm".to_string(),
+        "medium time" => "hh:mm AM/PM".to_string(),
+        _ => fmt.to_string(),
+    }
+}
+
+/// Дали форматът е **date/time** формат.
+///
+/// Работи върху думите на формата, не върху произволни букви: `"Long Date"`
+/// съдържа `d`, но не е формат за дата с токени — за Excel това е
+/// **named format**, който форматира дата по локала.
+///
+/// Преди 1.0.1 тази функция гледаше за `d`/`y`/`h` навсякъде, затова
+/// `Format(d, "Long Date")` връщаше `"Lo0g 15ate"` — `n` и `d` от думите се
+/// третираха като форматни токени. Виж `docs/ai/_FIXED.md` BUG 21.
 fn looks_like_date_format(fmt: &str) -> bool {
     let lower = fmt.to_lowercase();
+    // Named date formats: форматират дата, но НЕ по свои токени.
+    if matches!(
+        lower.trim(),
+        "long date" | "short date" | "long time" | "short time" | "medium date" | "medium time"
+    ) {
+        return true;
+    }
+    // Токените се разпознават само в РЕДИЦИ от еднакви букви, не в думи.
+    // `yyyy` е токен; `long` не е (там `n` не е токен, `g` не е).
+    let has_run = |ch: char, min: usize| -> bool {
+        let mut run = 0;
+        for c in lower.chars() {
+            if c == ch {
+                run += 1;
+                if run >= min {
+                    return true;
+                }
+            } else {
+                run = 0;
+            }
+        }
+        false
+    };
     lower.contains("am/pm")
-        || lower.contains('y')
-        || lower.contains('d')
-        || lower.contains('h')
-        || lower.contains("nn")
+        || lower.contains("h:mm")
+        || lower.contains(":mm")
+        || has_run('y', 2)   // yy, yyyy — но не самотно `y` в дума
+        || has_run('d', 2)   // dd, ddd, dddd
+        || has_run('m', 3)   // mmm, mmmm (mmm е име на месец)
+        || lower.contains("nn") // минути (VBA: n = minute, m = month)
         || lower.contains("ss")
-        || lower.contains("mmm")
+}
+
+/// `Format(x, "General Number")` — най-краткото представяне, без
+/// разделители за хиляди. Същото като `CStr` за числа.
+fn general_number(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        // Rust печата `1234.5` като `1234.5` и `0.001` като `0.001` — същото
+        // като Excel за разумни стойности.
+        format!("{}", value)
+    }
+}
+
+/// `Format(x, "Standard")` — `#,##0.00` с разделител за хиляди, 2 знака.
+fn format_standard(value: f64) -> String {
+    let neg = value < 0.0;
+    let v = value.abs();
+    let rounded = (v * 100.0).round() / 100.0;
+    let s = format!("{:.2}", rounded);
+    let (ip, fp) = match s.find('.') {
+        Some(d) => (&s[..d], &s[d + 1..]),
+        None => (s.as_str(), "00"),
+    };
+    let grouped = group_thousands(ip);
+    let body = format!("{}.{}", grouped, fp);
+    if neg {
+        format!("-{}", body)
+    } else {
+        body
+    }
+}
+
+/// `Format(x, "Currency")` — `$#,##0.00`, negative in parentheses.
+///
+/// ⚠️ Excel uses the **locale's** currency symbol. The emulator has no
+/// locale, so it uses `$`. If your macro runs in a Bulgarian Excel, the
+/// real output is `1 234,50 лв.` — this is a documented difference.
+fn format_currency(value: f64) -> String {
+    let neg = value < 0.0;
+    let body = format_standard(value.abs());
+    let with_symbol = format!("${}", body);
+    if neg {
+        format!("({})", with_symbol)
+    } else {
+        with_symbol
+    }
+}
+
+/// Вмъква `,` на всеки три цифри отпред назад.
+fn group_thousands(int_part: &str) -> String {
+    let digits: Vec<char> = int_part.chars().collect();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.iter().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(*c);
+    }
+    out
 }
 
 fn format_number(value: f64, fmt: &str) -> String {
+    // Named (predefined) formats — Excel ги приема за всеки числов аргумент.
+    // Липсваха до 1.0.1: Format(1234.5, "Standard") даваше "1235" вместо
+    // "1,234.50". Виж `docs/ai/_FIXED.md` BUG 20.
+    match fmt.trim().to_lowercase().as_str() {
+        "general number" | "general" | "" => return general_number(value),
+        "fixed" => return format!("{:.2}", value),
+        "standard" => return format_standard(value),
+        "currency" => return format_currency(value),
+        "percent" => return format!("{:.2}%", value * 100.0),
+        "scientific" => return general_number(value),
+        "yes/no" | "true/false" | "on/off" => {
+            let on = value != 0.0;
+            return match fmt.trim().to_lowercase().as_str() {
+                "yes/no" => if on { "Yes" } else { "No" }.to_string(),
+                "true/false" => if on { "True" } else { "False" }.to_string(),
+                _ => if on { "On" } else { "Off" }.to_string(),
+            };
+        }
+        _ => {}
+    }
+
     // Percent
     if fmt.ends_with('%') {
         let decimals = fmt.trim_end_matches('%').matches('0').count();

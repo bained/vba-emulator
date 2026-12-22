@@ -18,6 +18,24 @@ disagreed with Excel.
 | 6 | `CBool("False")` = True | **FIXED** — parses True/False/numeric |
 | 7 | `&O17` literal did not parse | **FIXED** — lexer radix |
 | 8 | `Exp(1000)` = Infinity | **FIXED** — Err 6 Overflow |
+| 9 | `Replace` ignored start/count | **FIXED** |
+| 10 | `InStr(s, sub, cmp)` broke | **FIXED** — form by argument TYPE |
+| 11 | `Split` ignored limit/compare | **FIXED** |
+| 12 | `InStrRev` ignored start | **FIXED** |
+| 13 | `Left`/`Right` accepted -1 | **FIXED** — Err 5 |
+| 14 | `Mid(s, 0)` returned s | **FIXED** — Err 5 |
+| 15 | `Len(Null)` = 0 | **FIXED** — Null |
+| 16 | `Chr(300)` worked | **FIXED** — Err 5 |
+| 17 | `Asc("")` = 0 | **FIXED** — Err 5 |
+| 18 | `1E+20` did not parse | **FIXED** — scientific notation |
+| 19 | `1e20` printed i64::MAX | **FIXED** — range check |
+| 20 | `Format` named numbers ignored | **FIXED** — Standard/Fixed/Currency/... |
+| 21 | `Format` named dates mangled | **FIXED** — `Lo0g 15ate` |
+| 22 | `String(3, 65)` = "666" | **FIXED** — "AAA" |
+| 23 | `Space(-1)` / `String(-1,..)` silent | **FIXED** — Err 5 |
+
+Bugs 9-23 were all found while writing `docs/ai/builtins/strings/`, by
+executing every documented example and comparing with Excel.
 
 ---
 

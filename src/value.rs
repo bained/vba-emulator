@@ -257,8 +257,13 @@ impl VbaValue {
             VbaValue::Nothing => "Nothing".to_string(),
             VbaValue::Int(i) => i.to_string(),
             VbaValue::Float(f) => {
-                // Просто форматиране; истинският VBA е по-сложен, но засега е достатъчно.
-                if f.fract() == 0.0 {
+                // Ако е цяло число, печатаме без `.0` — като VBA. НО само ако
+                // се побира в i64: `1e20 as i64` satur-ва до i64::MAX и
+                // печата 9223372036854775807 вместо 1E+20. Виж
+                // `docs/ai/_FIXED.md` BUG 19.
+                const I64_LO: f64 = -9_223_372_036_854_775_808.0;
+                const I64_HI: f64 = 9_223_372_036_854_775_807.0;
+                if f.fract() == 0.0 && *f >= I64_LO && *f <= I64_HI {
                     format!("{}", *f as i64)
                 } else {
                     format!("{}", f)
