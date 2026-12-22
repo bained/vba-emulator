@@ -124,23 +124,71 @@
   <!-- ================================================================== -->
   <h2 id="install">2. Install</h2>
 
-  <p>You need <a href="https://rustup.rs">Rust</a>. Then:</p>
+  <p>There are two ways. Pick the first one unless you intend to change the
+  code.</p>
 
-  <pre><code>git clone &lt;your-fork-url&gt; vba-emulator
+  <h3>Option A — download the binary (nothing to install)</h3>
+
+  <p>Every release ships a ZIP with the executable, this documentation and every
+  example. It runs offline and needs no Rust, no compiler, no setup.</p>
+
+  <ol>
+    <li>Open the <a href="https://github.com/bained/vba-emulator/releases/latest">latest
+    release</a>.</li>
+    <li>Download <code>vba-emulator-1.0.0-windows-x86_64.zip</code>.</li>
+    <li>Unzip it anywhere — for example <code>C:\tools\vba-emulator\</code>.</li>
+    <li>Open a terminal in that folder and run the program.</li>
+  </ol>
+
+  <pre><code>&gt; vba-emulator.exe --version
+vba-emulator 1.0.0
+
+&gt; vba-emulator.exe examples\01-basics\hello.vba
+Sum 1..10 = 55
+Fizz(15): FizzBuzz
+...</code></pre>
+
+  <div class="note">
+    <p><b>Verify the download before you run it.</b> Each release publishes a
+    <code>.sha256</code> file next to the ZIP. On Windows PowerShell:</p>
+    <pre><code>(Get-FileHash .\vba-emulator-1.0.0-windows-x86_64.zip -Algorithm SHA256).Hash</code></pre>
+    <p>Compare it with the hash in the release notes. If they differ, the file
+    was corrupted in transit — download it again.</p>
+  </div>
+
+  <div class="note note--warn">
+    <p><b>Windows SmartScreen may warn you.</b> The executable is not
+    code-signed, so the first run shows "Windows protected your PC". Click
+    <b>More info</b> &rarr; <b>Run anyway</b>. Code signing certificates cost
+    money annually, which this project does not have; the SHA256 above is how
+    you check the file is the one that was published.</p>
+  </div>
+
+  <p>To call it as plain <code>vba-emulator</code> from anywhere, add the folder
+  to your <code>PATH</code>. On Windows: <b>Settings &rarr; System &rarr; About
+  &rarr; Advanced system settings &rarr; Environment Variables</b>, then edit
+  <code>Path</code> and add the folder you unzipped into. The rest of this page
+  assumes that is done; if it is not, write <code>vba-emulator.exe</code> or the
+  full path instead.</p>
+
+  <h3>Option B — build from source</h3>
+
+  <p>For Linux, macOS, or if you want to change the code. You need
+  <a href="https://rustup.rs">Rust</a> (1.70 or newer).</p>
+
+  <pre><code>git clone https://github.com/bained/vba-emulator.git
 cd vba-emulator
 cargo build --release</code></pre>
 
   <p>The binary appears at <code>target/release/vba-emulator.exe</code> on
-  Windows, <code>target/release/vba-emulator</code> elsewhere. Put it on your
-  <code>PATH</code>, or call it by path — the examples below assume it is
-  callable as <code>vba-emulator</code>.</p>
+  Windows, <code>target/release/vba-emulator</code> elsewhere.</p>
 
-  <div class="try">
-    <p><strong>Check it works:</strong> <code>vba-emulator --help</code></p>
-  </div>
+  <h3>Check it works</h3>
 
   <pre><code>$ vba-emulator --help</code></pre>
-  <pre class="out">Usage: vba-emulator [options] &lt;file.vba&gt; [procedure]
+  <pre class="out">vba-emulator 1.0.0
+
+Usage: vba-emulator [options] &lt;file.vba&gt; [procedure]
        vba-emulator --lint [--strict] &lt;file.vba&gt;    (check only)
 
 File system:
@@ -150,7 +198,11 @@ File system:
 
 Processes:
   --allow-shell       let Shell/ShellWait run programs (default: off,
-                      they return 0 and run nothing)</pre>
+                      they return 0 and run nothing)
+
+Other:
+  --version, -V       print the version and exit
+  --help, -h          print this message</pre>
 
   <!-- ================================================================== -->
   <h2 id="first">3. Your first program</h2>

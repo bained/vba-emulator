@@ -58,8 +58,22 @@
   </div>
 
   <h2>Quick start</h2>
-  <pre><code>cargo build --release
+
+  <p><b>Easiest:</b> download the ZIP from the
+  <a href="https://github.com/bained/vba-emulator/releases/latest">latest release</a>,
+  unzip it, and run <code>vba-emulator.exe</code>. It bundles this page and every
+  example, so it works offline. No Rust, no compiler.</p>
+
+  <p><b>From source</b> (Linux, macOS, or if you want to change the code):</p>
+  <!-- no-verify: shell commands, not VBA source -->
+  <pre><code>git clone https://github.com/bained/vba-emulator.git
+cd vba-emulator
+cargo build --release
 ./target/release/vba-emulator examples/01-basics/hello.vba</code></pre>
+
+  <p>New to all this? Start with the
+  <a href="tutorial.html">tutorial</a> — it goes from "what is this" to pasting
+  the code back into Excel.</p>
 
   <p>Or from Rust:</p>
   <pre><code>use vba_emulator::{Interp, VbaValue};

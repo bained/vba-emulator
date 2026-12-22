@@ -5,6 +5,10 @@ A minimal **VBA interpreter written in Rust** for testing algorithm-style VBA co
 The goal: write clean VBA that also runs in the real Excel VBA editor, but test it
 automatically from Rust on CI or locally.
 
+📖 **[Documentation](https://bained.github.io/vba-emulator/)** ·
+🎓 **[Tutorial](https://bained.github.io/vba-emulator/tutorial.html)** ·
+📦 **[Download v1.0.0](https://github.com/bained/vba-emulator/releases/latest)**
+
 > 🇧🇬 **На български:** [`README_BG.md`](README_BG.md) — по-подробната версия с всички измерени детайли.
 
 ---
@@ -103,11 +107,38 @@ module (recursion), and about UserForm control naming (`tbXxx`, `cbXxx`,
 
 **New to this?** [`docs/tutorial.html`](docs/tutorial.html) walks through
 everything below step by step, from your first file to pasting it into Excel.
+The same page is online at
+**[bained.github.io/vba-emulator](https://bained.github.io/vba-emulator/tutorial.html)**.
+
+### Download the binary (no Rust needed)
+
+Grab the ZIP from the [latest release](https://github.com/bained/vba-emulator/releases/latest):
 
 ```bash
-git clone <repo>
+# 1. download vba-emulator-1.0.0-windows-x86_64.zip from the release page
+# 2. unzip it anywhere
+# 3. run it
+vba-emulator.exe --version
+vba-emulator.exe examples/01-basics/hello.vba
+```
+
+The ZIP contains the binary, this README, the HTML reference and every example,
+so it works offline and needs no installation. Verify the download first:
+
+```bash
+sha256sum -c vba-emulator-1.0.0-windows-x86_64.zip.sha256
+```
+
+Windows binaries are published for each release. Linux and macOS builds are
+currently only from source:
+
+### Build from source
+
+```bash
+git clone https://github.com/bained/vba-emulator.git
 cd vba-emulator
 cargo build --release
+# binary at target/release/vba-emulator (or .exe on Windows)
 ```
 
 ```bash
