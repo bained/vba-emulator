@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI documentation — vba-emulator</title>
+<meta name="description" content="The complete vba-emulator documentation, written for AI assistants. 103 builtin functions, 127 constants, lint rules, and what does NOT work.">
+<style>
+:root{
+  --bg:#ffffff; --fg:#1f2328; --muted:#656d76; --line:#d0d7de;
+  --side:#f6f8fa; --accent:#0969da; --code:#eff1f3; --pre:#f6f8fa;
+  --warn:#9a6700; --warnbg:#fff8c5;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0d1117; --fg:#e6edf3; --muted:#8d96a0; --line:#30363d;
+    --side:#161b22; --accent:#4493f8; --code:#262c36; --pre:#161b22;
+    --warn:#d29922; --warnbg:#2b2416;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Noto Sans,Helvetica,Arial,sans-serif;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+.wrap{display:flex;min-height:100vh}
+#side{
+  width:290px;flex:0 0 290px;background:var(--side);
+  border-right:1px solid var(--line);padding:18px 0 60px;
+  position:sticky;top:0;height:100vh;overflow-y:auto;
+}
+#main{flex:1;min-width:0;padding:28px 40px 120px;max-width:1000px}
+
+.brand{padding:0 18px 4px;font-weight:700;font-size:15px}
+.brand span{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:2px}
+.back{display:block;margin:10px 18px 16px;font-size:13px}
+#filter{
+  width:calc(100% - 36px);margin:0 18px 14px;padding:7px 10px;
+  border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);
+  font-size:13px;
+}
+#filter:focus{outline:2px solid var(--accent);outline-offset:-1px}
+#side h2{
+  font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+  margin:16px 18px 6px;font-weight:600;
+}
+#side ul{list-style:none;margin:0;padding:0}
+#side li a{
+  display:block;padding:4px 18px;font-size:13.5px;color:var(--fg);
+  border-left:3px solid transparent;line-height:1.35;
+}
+#side li a:hover{background:rgba(127,127,127,.1);text-decoration:none}
+#side li a.active{border-left-color:var(--accent);background:rgba(127,127,127,.12);font-weight:600}
+.badge{
+  font-size:10px;background:var(--warnbg);color:var(--warn);border:1px solid var(--warn);
+  border-radius:10px;padding:0 6px;margin-left:6px;vertical-align:1px;white-space:nowrap;
+}
+
+#doc{min-height:60vh}
+#status{color:var(--muted);font-size:14px;padding:30px 0}
+#status.err{color:#cf222e}
+.doc-head{
+  display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+  border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:22px;
+  font-size:12.5px;color:var(--muted);
+}
+.doc-head code{font-size:12px}
+.doc-head .sp{flex:1}
+
+#doc h1,#doc h2,#doc h3,#doc h4{line-height:1.3;margin:1.6em 0 .6em;font-weight:600}
+#doc h1{font-size:2em;margin-top:.2em;border-bottom:1px solid var(--line);padding-bottom:.3em}
+#doc h2{font-size:1.45em;border-bottom:1px solid var(--line);padding-bottom:.3em}
+#doc h3{font-size:1.18em}
+#doc h4{font-size:1em}
+#doc p{margin:0 0 1em}
+#doc ul,#doc ol{margin:0 0 1em;padding-left:2em}
+#doc li{margin:.25em 0}
+#doc code{
+  background:var(--code);padding:.15em .35em;border-radius:4px;
+  font:.88em/1.4 ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+#doc pre{
+  background:var(--pre);border:1px solid var(--line);border-radius:6px;
+  padding:14px 16px;overflow:auto;margin:0 0 1em;
+}
+#doc pre code{background:none;padding:0;font-size:13px;line-height:1.5}
+#doc blockquote{
+  margin:0 0 1em;padding:.4em 1em;border-left:4px solid var(--line);color:var(--muted);
+}
+#doc table{border-collapse:collapse;display:block;overflow:auto;margin:0 0 1em;font-size:14px}
+#doc th,#doc td{border:1px solid var(--line);padding:6px 12px}
+#doc th{background:var(--side);font-weight:600}
+#doc tr:nth-child(2n) td{background:rgba(127,127,127,.045)}
+#doc hr{border:0;border-top:1px solid var(--line);margin:2em 0}
+#doc img{max-width:100%}
+
+#pager{display:flex;gap:16px;margin-top:44px;border-top:1px solid var(--line);padding-top:18px}
+#pager a{font-size:14px}
+#pager .next{margin-left:auto;text-align:right}
+
+@media (max-width:860px){
+  .wrap{display:block}
+  #side{width:auto;flex:none;position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding-bottom:18px}
+  #main{padding:20px 18px 80px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav id="side">
+  <p class="brand">vba-emulator<span>AI documentation</span></p>
+  <a class="back" href="../index.html">&larr; Back to the reference</a>
+  <input id="filter" type="search" placeholder="Filter pages… (press /)" autocomplete="off">
+  <div id="nav"></div>
+</nav>
+
+<main id="main">
+  <div class="doc-head">
+    <span id="crumb"><code>docs/ai/</code></span>
+    <span class="sp"></span>
+    <span id="links"></span>
+  </div>
+  <div id="status">Loading…</div>
+  <article id="doc"></article>
+  <div id="pager"></div>
+</main>
+
+</div>
+<!-- Same renderer family GitHub uses: CommonMark via marked, sanitised by DOMPurify. -->
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var statusEl = document.getElementById("status");
+  var docEl    = document.getElementById("doc");
+  var navEl    = document.getElementById("nav");
+  var pagerEl  = document.getElementById("pager");
+  var crumbEl  = document.getElementById("crumb");
+  var linksEl  = document.getElementById("links");
+  var filterEl = document.getElementById("filter");
+
+  var flat = [];        // [{path,title,raw,badge}]
+  var order = [];
+
+  marked.setOptions({ gfm: true, breaks: false });
+
+  function fail(msg) {
+    statusEl.className = "err";
+    statusEl.textContent = msg;
+    statusEl.hidden = false;
+  }
+
+  /* Resolve a link found inside a page.
+     - absolute URL / mailto / anchor      -> untouched
+     - another .md / .txt inside docs/ai   -> client-side route (?p=…)
+     - anything else (source, images)      -> relative path under docs/ */
+  function resolveHref(href, currentPath) {
+    if (!href) return href;
+    if (/^(https?:|mailto:|data:|#)/i.test(href)) return href;
+
+    var hash = "";
+    var hi = href.indexOf("#");
+    if (hi >= 0) { hash = href.slice(hi); href = href.slice(0, hi); }
+    if (href === "") return hash;
+
+    var curDir = currentPath.slice(0, currentPath.lastIndexOf("/") + 1);
+    var parts = (curDir + href).split("/");
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (p === "" || p === ".") continue;
+      if (p === "..") { out.pop(); continue; }
+      out.push(p);
+    }
+    var target = out.join("/");
+
+    if (/\.(md|txt)$/i.test(target)) return "?p=" + encodeURIComponent(target) + hash;
+    return "../" + target + hash;
+  }
+
+  function rewriteLinks(root, currentPath) {
+    var as = root.querySelectorAll("a[href]");
+    for (var i = 0; i < as.length; i++) {
+      var a = as[i];
+      var raw = a.getAttribute("href");
+      a.setAttribute("href", resolveHref(raw, currentPath));
+      if (/^https?:/i.test(raw)) { a.target = "_blank"; a.rel = "noopener"; }
+    }
+    var imgs = root.querySelectorAll("img[src]");
+    for (var j = 0; j < imgs.length; j++) {
+      var im = imgs[j], src = im.getAttribute("src");
+      if (!/^(https?:|data:)/i.test(src)) im.setAttribute("src", "../" + src);
+    }
+  }
+
+  function buildNav() {
+    var html = "";
+    order.forEach(function (sec) {
+      html += "<h2>" + sec.title + "</h2><ul>";
+      sec.pages.forEach(function (pg) {
+        flat.push(pg);
+        html += '<li><a href="?p=' + encodeURIComponent(pg.path) + '" data-slug="' +
+                encodeURIComponent(pg.path) + '">' + pg.title +
+                (pg.badge ? '<span class="badge">' + pg.badge + "</span>" : "") +
+                "</a></li>";
+      });
+      html += "</ul>";
+    });
+    navEl.innerHTML = html;
+  }
+
+  function markActive(slug) {
+    var as = navEl.querySelectorAll("a[data-slug]");
+    for (var i = 0; i < as.length; i++) {
+      /* data-slug is URL-encoded ("ai%2F…"), slug is not ("ai/…") —
+         compare the decoded forms or the match never succeeds. */
+      var on = decodeURIComponent(as[i].getAttribute("data-slug")) === slug;
+      as[i].className = on ? "active" : "";
+      if (on && as[i].scrollIntoView) as[i].scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function buildPager(slug) {
+    var idx = -1;
+    for (var i = 0; i < flat.length; i++) if (flat[i].path === slug) { idx = i; break; }
+    if (idx < 0) { pagerEl.innerHTML = ""; return; }
+    var prev = flat[idx - 1], next = flat[idx + 1];
+    var html = "";
+    if (prev) html += '<a href="?p=' + encodeURIComponent(prev.path) + '">&larr; ' + prev.title + "</a>";
+    if (next) html += '<a class="next" href="?p=' + encodeURIComponent(next.path) + '">' + next.title + " &rarr;</a>";
+    pagerEl.innerHTML = html;
+  }
+
+  function render(text, slug, isRaw) {
+    var html = isRaw ? "<pre><code></code></pre>" : marked.parse(text);
+    docEl.innerHTML = DOMPurify.sanitize(html, { ADD_ATTR: ["target"] });
+    if (isRaw) docEl.querySelector("code").textContent = text;
+    rewriteLinks(docEl, slug);
+    crumbEl.innerHTML = "<code>" + slug + "</code>";
+    linksEl.innerHTML =
+      '<a href="' + slug + '" target="_blank" rel="noopener">raw</a> &middot; ' +
+      '<a href="https://github.com/bained/vba-emulator/blob/main/docs/' + slug +
+      '" target="_blank" rel="noopener">source</a>';
+    statusEl.hidden = true;
+    window.scrollTo(0, 0);
+  }
+
+  function load(slug) {
+    var meta = null;
+    for (var i = 0; i < flat.length; i++) if (flat[i].path === slug) { meta = flat[i]; break; }
+    var isRaw = meta ? !!meta.raw : /\.txt$/i.test(slug);
+
+    markActive(slug);
+    buildPager(slug);
+    document.title = (meta ? meta.title : slug) + " — vba-emulator AI docs";
+
+    /* `slug` is relative to docs/ (e.g. "ai/builtins/files/getattr.md"),
+       but this page lives at docs/ai/, so drop the leading "ai/".
+       Without this the request becomes /ai/ai/builtins/… -> 404. */
+    var url = slug.indexOf("ai/") === 0 ? slug.slice(3) : slug;
+
+    fetch(url, { cache: "no-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status + " " + r.statusText);
+        return r.text();
+      })
+      .then(function (t) { render(t, slug, isRaw); })
+      .catch(function (e) {
+        fail("Could not load " + slug + " (" + e.message + ").");
+      });
+  }
+
+  var LANDING =
+    "# AI documentation\n\n" +
+    "The complete reference for `vba-emulator 1.0.1`, written so an assistant can " +
+    "fetch exactly the page it needs.\n\n" +
+    "**Every code sample on these pages was executed against the binary** and the " +
+    "output captured. Nothing here is inferred from reading the source.\n\n" +
+    "## Start here\n\n" +
+    "- **[What does NOT work](limits.md)** — read this before writing code\n" +
+    "- **[llms.txt](llms.txt)** — the map of everything, with absolute URLs\n" +
+    "- **[Working with AI](ai-workflow.md)** — prompts that produce correct VBA\n\n" +
+    "## Why this exists\n\n" +
+    "VBA is the language models are most confidently wrong about, and the failure " +
+    "mode is silent:\n\n" +
+    "```vba\n" +
+    "Dim r As Range\n" +
+    "Set r = Range(\"A1\")\n" +
+    "Debug.Print \"[\" & r.Value & \"]\"     ' prints [] — no error, no warning\n" +
+    "```\n\n" +
+    "This emulator has no workbook, so that code appears to work. The pages here " +
+    "record the measured truth, including the ten places where the emulator " +
+    "deliberately differs from Excel.\n\n" +
+    "## For machines\n\n" +
+    "- [llms.txt](llms.txt) — the map, one line per function and constant\n" +
+    "- [llms-full.txt](llms-full.txt) — every guide and group in one file\n" +
+    "- [AGENTS.md](https://github.com/bained/vba-emulator/blob/main/AGENTS.md) — agent entry point\n" +
+    "- [CLAUDE.md](https://github.com/bained/vba-emulator/blob/main/CLAUDE.md) — for Claude Code\n";
+
+  fetch("index.json", { cache: "no-cache" })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (idx) {
+      order = idx.sections;
+      buildNav();
+
+      var q = new URLSearchParams(location.search);
+      var slug = q.get("p");
+
+      if (!slug) {
+        render(LANDING, "ai/", false);
+        markActive(null);
+        pagerEl.innerHTML = "";
+        linksEl.innerHTML = "";
+        document.title = "AI documentation — vba-emulator";
+        crumbEl.innerHTML = "<code>docs/ai/</code>";
+        return;
+      }
+      load(slug);
+    })
+    .catch(function (e) { fail("Could not load the page index (" + e.message + ")."); });
+
+  filterEl.addEventListener("input", function () {
+    var v = filterEl.value.toLowerCase();
+    var as = navEl.querySelectorAll("a[data-slug]");
+    for (var i = 0; i < as.length; i++) {
+      as[i].parentNode.style.display =
+        as[i].textContent.toLowerCase().indexOf(v) >= 0 ? "" : "none";
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowLeft")  { var p = pagerEl.querySelector("a:not(.next)"); if (p) location.href = p.href; }
+    if (e.key === "ArrowRight") { var n = pagerEl.querySelector("a.next");       if (n) location.href = n.href; }
+    if (e.key === "/") { e.preventDefault(); filterEl.focus(); }
+  });
+})();
+</script>
+</body>
+</html>

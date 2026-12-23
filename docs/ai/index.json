@@ -1,0 +1,605 @@
+{
+  "version": "1.0.1",
+  "sections": [
+    {
+      "title": "Start here",
+      "pages": [
+        {
+          "path": "ai/README.md",
+          "title": "About this folder"
+        },
+        {
+          "path": "ai/00-overview.md",
+          "title": "Overview (2 min)"
+        },
+        {
+          "path": "ai/01-installation.md",
+          "title": "Installation"
+        },
+        {
+          "path": "ai/02-cli.md",
+          "title": "CLI reference"
+        },
+        {
+          "path": "ai/limits.md",
+          "title": "What does NOT work",
+          "badge": "read first"
+        },
+        {
+          "path": "ai/ai-workflow.md",
+          "title": "Working with AI"
+        }
+      ]
+    },
+    {
+      "title": "Guides",
+      "pages": [
+        {
+          "path": "ai/03-sandbox.md",
+          "title": "Sandbox — file access"
+        },
+        {
+          "path": "ai/04-shell.md",
+          "title": "Shell — external programs"
+        },
+        {
+          "path": "ai/05-lint.md",
+          "title": "Linter — L1 to L11"
+        },
+        {
+          "path": "ai/06-objects.md",
+          "title": "Objects — Collection, Dictionary, classes"
+        }
+      ]
+    },
+    {
+      "title": "Math",
+      "pages": [
+        {
+          "path": "ai/builtins/math/_all.md",
+          "title": "All math functions"
+        },
+        {
+          "path": "ai/builtins/math/abs.md",
+          "title": "Abs"
+        },
+        {
+          "path": "ai/builtins/math/atn.md",
+          "title": "Atn"
+        },
+        {
+          "path": "ai/builtins/math/cbool.md",
+          "title": "CBool"
+        },
+        {
+          "path": "ai/builtins/math/cbyte.md",
+          "title": "CByte"
+        },
+        {
+          "path": "ai/builtins/math/cdbl.md",
+          "title": "CDbl"
+        },
+        {
+          "path": "ai/builtins/math/cint.md",
+          "title": "CInt"
+        },
+        {
+          "path": "ai/builtins/math/clng.md",
+          "title": "CLng"
+        },
+        {
+          "path": "ai/builtins/math/cos.md",
+          "title": "Cos"
+        },
+        {
+          "path": "ai/builtins/math/csng.md",
+          "title": "CSng"
+        },
+        {
+          "path": "ai/builtins/math/exp.md",
+          "title": "Exp"
+        },
+        {
+          "path": "ai/builtins/math/fix.md",
+          "title": "Fix"
+        },
+        {
+          "path": "ai/builtins/math/hex.md",
+          "title": "Hex"
+        },
+        {
+          "path": "ai/builtins/math/int.md",
+          "title": "Int"
+        },
+        {
+          "path": "ai/builtins/math/log.md",
+          "title": "Log"
+        },
+        {
+          "path": "ai/builtins/math/oct.md",
+          "title": "Oct"
+        },
+        {
+          "path": "ai/builtins/math/randomize.md",
+          "title": "Randomize"
+        },
+        {
+          "path": "ai/builtins/math/rnd.md",
+          "title": "Rnd"
+        },
+        {
+          "path": "ai/builtins/math/round.md",
+          "title": "Round"
+        },
+        {
+          "path": "ai/builtins/math/sgn.md",
+          "title": "Sgn"
+        },
+        {
+          "path": "ai/builtins/math/sin.md",
+          "title": "Sin"
+        },
+        {
+          "path": "ai/builtins/math/sqr.md",
+          "title": "Sqr"
+        },
+        {
+          "path": "ai/builtins/math/tan.md",
+          "title": "Tan"
+        },
+        {
+          "path": "ai/builtins/math/val.md",
+          "title": "Val"
+        }
+      ]
+    },
+    {
+      "title": "Strings",
+      "pages": [
+        {
+          "path": "ai/builtins/strings/_all.md",
+          "title": "All string functions"
+        },
+        {
+          "path": "ai/builtins/strings/asc.md",
+          "title": "Asc"
+        },
+        {
+          "path": "ai/builtins/strings/ascw.md",
+          "title": "AscW"
+        },
+        {
+          "path": "ai/builtins/strings/chr.md",
+          "title": "Chr"
+        },
+        {
+          "path": "ai/builtins/strings/chrw.md",
+          "title": "ChrW"
+        },
+        {
+          "path": "ai/builtins/strings/cstr.md",
+          "title": "CStr"
+        },
+        {
+          "path": "ai/builtins/strings/format.md",
+          "title": "Format"
+        },
+        {
+          "path": "ai/builtins/strings/instr.md",
+          "title": "InStr"
+        },
+        {
+          "path": "ai/builtins/strings/instrrev.md",
+          "title": "InStrRev"
+        },
+        {
+          "path": "ai/builtins/strings/join.md",
+          "title": "Join"
+        },
+        {
+          "path": "ai/builtins/strings/lcase.md",
+          "title": "LCase"
+        },
+        {
+          "path": "ai/builtins/strings/left.md",
+          "title": "Left"
+        },
+        {
+          "path": "ai/builtins/strings/len.md",
+          "title": "Len"
+        },
+        {
+          "path": "ai/builtins/strings/ltrim.md",
+          "title": "LTrim"
+        },
+        {
+          "path": "ai/builtins/strings/mid.md",
+          "title": "Mid"
+        },
+        {
+          "path": "ai/builtins/strings/replace.md",
+          "title": "Replace"
+        },
+        {
+          "path": "ai/builtins/strings/right.md",
+          "title": "Right"
+        },
+        {
+          "path": "ai/builtins/strings/rtrim.md",
+          "title": "RTrim"
+        },
+        {
+          "path": "ai/builtins/strings/space.md",
+          "title": "Space"
+        },
+        {
+          "path": "ai/builtins/strings/split.md",
+          "title": "Split"
+        },
+        {
+          "path": "ai/builtins/strings/strcomp.md",
+          "title": "StrComp"
+        },
+        {
+          "path": "ai/builtins/strings/string.md",
+          "title": "String"
+        },
+        {
+          "path": "ai/builtins/strings/strreverse.md",
+          "title": "StrReverse"
+        },
+        {
+          "path": "ai/builtins/strings/trim.md",
+          "title": "Trim"
+        },
+        {
+          "path": "ai/builtins/strings/ucase.md",
+          "title": "UCase"
+        }
+      ]
+    },
+    {
+      "title": "Dates",
+      "pages": [
+        {
+          "path": "ai/builtins/dates/_all.md",
+          "title": "All date functions"
+        },
+        {
+          "path": "ai/builtins/dates/cdate.md",
+          "title": "CDate"
+        },
+        {
+          "path": "ai/builtins/dates/date.md",
+          "title": "Date"
+        },
+        {
+          "path": "ai/builtins/dates/dateadd.md",
+          "title": "DateAdd"
+        },
+        {
+          "path": "ai/builtins/dates/datediff.md",
+          "title": "DateDiff"
+        },
+        {
+          "path": "ai/builtins/dates/dateserial.md",
+          "title": "DateSerial"
+        },
+        {
+          "path": "ai/builtins/dates/datevalue.md",
+          "title": "DateValue"
+        },
+        {
+          "path": "ai/builtins/dates/day.md",
+          "title": "Day"
+        },
+        {
+          "path": "ai/builtins/dates/hour.md",
+          "title": "Hour"
+        },
+        {
+          "path": "ai/builtins/dates/minute.md",
+          "title": "Minute"
+        },
+        {
+          "path": "ai/builtins/dates/month.md",
+          "title": "Month"
+        },
+        {
+          "path": "ai/builtins/dates/monthname.md",
+          "title": "MonthName"
+        },
+        {
+          "path": "ai/builtins/dates/now.md",
+          "title": "Now"
+        },
+        {
+          "path": "ai/builtins/dates/second.md",
+          "title": "Second"
+        },
+        {
+          "path": "ai/builtins/dates/time.md",
+          "title": "Time"
+        },
+        {
+          "path": "ai/builtins/dates/timer.md",
+          "title": "Timer"
+        },
+        {
+          "path": "ai/builtins/dates/timeserial.md",
+          "title": "TimeSerial"
+        },
+        {
+          "path": "ai/builtins/dates/timevalue.md",
+          "title": "TimeValue"
+        },
+        {
+          "path": "ai/builtins/dates/weekday.md",
+          "title": "Weekday"
+        },
+        {
+          "path": "ai/builtins/dates/weekdayname.md",
+          "title": "WeekdayName"
+        },
+        {
+          "path": "ai/builtins/dates/year.md",
+          "title": "Year"
+        }
+      ]
+    },
+    {
+      "title": "Type checks",
+      "pages": [
+        {
+          "path": "ai/builtins/typecheck/_all.md",
+          "title": "All type checks"
+        },
+        {
+          "path": "ai/builtins/typecheck/iif.md",
+          "title": "IIf"
+        },
+        {
+          "path": "ai/builtins/typecheck/isarray.md",
+          "title": "IsArray"
+        },
+        {
+          "path": "ai/builtins/typecheck/isdate.md",
+          "title": "IsDate"
+        },
+        {
+          "path": "ai/builtins/typecheck/isempty.md",
+          "title": "IsEmpty"
+        },
+        {
+          "path": "ai/builtins/typecheck/iserror.md",
+          "title": "IsError"
+        },
+        {
+          "path": "ai/builtins/typecheck/ismissing.md",
+          "title": "IsMissing"
+        },
+        {
+          "path": "ai/builtins/typecheck/isnull.md",
+          "title": "IsNull"
+        },
+        {
+          "path": "ai/builtins/typecheck/isnumeric.md",
+          "title": "IsNumeric"
+        },
+        {
+          "path": "ai/builtins/typecheck/isobject.md",
+          "title": "IsObject"
+        },
+        {
+          "path": "ai/builtins/typecheck/typename.md",
+          "title": "TypeName"
+        },
+        {
+          "path": "ai/builtins/typecheck/vartype.md",
+          "title": "VarType"
+        }
+      ]
+    },
+    {
+      "title": "Arrays",
+      "pages": [
+        {
+          "path": "ai/builtins/arrays/_all.md",
+          "title": "All array functions"
+        },
+        {
+          "path": "ai/builtins/arrays/array.md",
+          "title": "Array"
+        },
+        {
+          "path": "ai/builtins/arrays/lbound.md",
+          "title": "LBound"
+        },
+        {
+          "path": "ai/builtins/arrays/ubound.md",
+          "title": "UBound"
+        }
+      ]
+    },
+    {
+      "title": "Files",
+      "pages": [
+        {
+          "path": "ai/builtins/files/_all.md",
+          "title": "All file functions"
+        },
+        {
+          "path": "ai/builtins/files/dir.md",
+          "title": "Dir"
+        },
+        {
+          "path": "ai/builtins/files/eof.md",
+          "title": "Eof"
+        },
+        {
+          "path": "ai/builtins/files/filedatetime.md",
+          "title": "FileDateTime"
+        },
+        {
+          "path": "ai/builtins/files/filelen.md",
+          "title": "FileLen"
+        },
+        {
+          "path": "ai/builtins/files/freefile.md",
+          "title": "FreeFile"
+        },
+        {
+          "path": "ai/builtins/files/getattr.md",
+          "title": "GetAttr"
+        },
+        {
+          "path": "ai/builtins/files/loc.md",
+          "title": "Loc"
+        },
+        {
+          "path": "ai/builtins/files/lof.md",
+          "title": "Lof"
+        }
+      ]
+    },
+    {
+      "title": "Misc",
+      "pages": [
+        {
+          "path": "ai/builtins/misc/_all.md",
+          "title": "All misc functions"
+        },
+        {
+          "path": "ai/builtins/misc/beep.md",
+          "title": "Beep"
+        },
+        {
+          "path": "ai/builtins/misc/doevents.md",
+          "title": "DoEvents"
+        },
+        {
+          "path": "ai/builtins/misc/environ.md",
+          "title": "Environ"
+        },
+        {
+          "path": "ai/builtins/misc/inputbox.md",
+          "title": "InputBox"
+        },
+        {
+          "path": "ai/builtins/misc/msgbox.md",
+          "title": "MsgBox"
+        },
+        {
+          "path": "ai/builtins/misc/shell.md",
+          "title": "Shell"
+        },
+        {
+          "path": "ai/builtins/misc/shellwait.md",
+          "title": "ShellWait"
+        }
+      ]
+    },
+    {
+      "title": "Constants",
+      "pages": [
+        {
+          "path": "ai/constants/_all.md",
+          "title": "All 127 constants"
+        },
+        {
+          "path": "ai/constants/vb-enums.md",
+          "title": "VarType, compare, vbObjectError"
+        },
+        {
+          "path": "ai/constants/vb-msgbox.md",
+          "title": "MsgBox styles and results"
+        },
+        {
+          "path": "ai/constants/vb-files.md",
+          "title": "File attributes"
+        },
+        {
+          "path": "ai/constants/vb-color.md",
+          "title": "Colours"
+        },
+        {
+          "path": "ai/constants/vb-date.md",
+          "title": "Weekday constants"
+        },
+        {
+          "path": "ai/constants/xl-enums.md",
+          "title": "xl* and ad* enums"
+        }
+      ]
+    },
+    {
+      "title": "Syntax",
+      "pages": [
+        {
+          "path": "ai/syntax/operators/_all.md",
+          "title": "Operators and precedence"
+        },
+        {
+          "path": "ai/syntax/statements/_all.md",
+          "title": "Statements"
+        },
+        {
+          "path": "ai/syntax/keywords/_all.md",
+          "title": "Keywords"
+        }
+      ]
+    },
+    {
+      "title": "Examples",
+      "pages": [
+        {
+          "path": "ai/examples/hello.md",
+          "title": "Hello world"
+        },
+        {
+          "path": "ai/examples/csv-processing.md",
+          "title": "CSV processing"
+        },
+        {
+          "path": "ai/examples/text-transform.md",
+          "title": "Text transforms"
+        },
+        {
+          "path": "ai/examples/date-report.md",
+          "title": "Date report"
+        },
+        {
+          "path": "ai/examples/dictionary-usage.md",
+          "title": "Dictionary"
+        },
+        {
+          "path": "ai/examples/class-module.md",
+          "title": "Class module"
+        },
+        {
+          "path": "ai/examples/array-sort.md",
+          "title": "Array sort"
+        }
+      ]
+    },
+    {
+      "title": "For machines",
+      "pages": [
+        {
+          "path": "ai/llms.txt",
+          "title": "llms.txt — the map",
+          "raw": true
+        },
+        {
+          "path": "ai/llms-full.txt",
+          "title": "llms-full.txt — everything",
+          "raw": true
+        },
+        {
+          "path": "ai/_FIXED.md",
+          "title": "Bugs fixed, with evidence"
+        }
+      ]
+    }
+  ]
+}

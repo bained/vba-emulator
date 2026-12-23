@@ -210,7 +210,7 @@ operator and constant, with one line each, and absolute URLs.
 ```
 docs/ai/
 ├── llms.txt          ← START HERE (map of everything)
-├── llms-full.txt     ← everything in one file (for no-fetch chats)
+├── llms-full.txt     ← everything in one file (for no-fetch chats) — 35 pages, ~4900 lines
 ├── limits.md         ← what does NOT work; read before writing code
 ├── ai-workflow.md    ← prompting patterns that produce correct macros
 ├── 00-overview.md    ← what the tool is, in 2 minutes

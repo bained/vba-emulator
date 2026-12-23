@@ -7,13 +7,15 @@ automatically from Rust on CI or locally.
 
 📖 **[Documentation](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Tutorial](https://bained.github.io/vba-emulator/tutorial.html)** ·
-🤖 **[AI documentation](docs/ai/llms.txt)** ·
+🤖 **[AI docs](https://bained.github.io/vba-emulator/ai/)** ·
 📦 **[Download v1.0.1](https://github.com/bained/vba-emulator/releases/latest)**
 
 > 🤖 **Using an AI to write VBA?** This repo ships **[132 Markdown files
 > written for AI assistants](docs/ai/)** — one page per function, every
 > constant, every lint rule, and the complete list of what does *not*
-> work. Start at **[`docs/ai/llms.txt`](docs/ai/llms.txt)**, or grab
+> work. **Browse them as a website:
+> [bained.github.io/vba-emulator/ai](https://bained.github.io/vba-emulator/ai/)**
+> — or start at **[`docs/ai/llms.txt`](docs/ai/llms.txt)**, or grab
 > **[everything in one file](docs/ai/llms-full.txt)** if your chat cannot
 > fetch links. Fingerprint files for agents:
 > [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md).
@@ -117,6 +119,12 @@ module (recursion), and about UserForm control naming (`tbXxx`, `cbXxx`,
 `docs/ai/` is a **machine-oriented copy of the documentation**: 132
 Markdown files, one per topic, written so that an AI assistant can fetch
 exactly the page it needs instead of guessing.
+
+**Browse it as a website:**
+**[bained.github.io/vba-emulator/ai](https://bained.github.io/vba-emulator/ai/)**
+— a client-side viewer that renders these same `.md` files with the same
+Markdown engine GitHub uses. No conversion step, no build: the files in
+`docs/ai/` *are* the site.
 
 This exists because VBA is the language models are *most* confidently
 wrong about. Every page records what this binary actually does, measured

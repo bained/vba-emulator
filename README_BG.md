@@ -6,7 +6,7 @@
 
 📖 **[Документация](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Урок](https://bained.github.io/vba-emulator/tutorial.html)** ·
-🤖 **[AI документация](docs/ai/llms.txt)** ·
+🤖 **[AI документация](https://bained.github.io/vba-emulator/ai/)** ·
 📦 **[Изтегли v1.0.1](https://github.com/bained/vba-emulator/releases/latest)**
 
 > 🇬🇧 **In English:** [`README.md`](README.md) — the primary README.
@@ -18,6 +18,12 @@
 `docs/ai/` е **копие на документацията, направено за машини**: 132
 Markdown файла, по един на тема, така че AI асистент да изтегли точно
 страницата, която му трябва, вместо да гадае.
+
+**Разгледай я като сайт:**
+**[bained.github.io/vba-emulator/ai](https://bained.github.io/vba-emulator/ai/)**
+— преглед в браузъра, който рендира същите тези `.md` файлове със същия
+Markdown енджин, който ползва GitHub. Без конвертиране, без build:
+файловете в `docs/ai/` **са** сайтът.
 
 Причината да съществува: VBA е езикът, за който езиковите модели
 грешат най-**уверено**. Всяка страница записва какво този бинарник
