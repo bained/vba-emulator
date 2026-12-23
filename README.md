@@ -7,7 +7,16 @@ automatically from Rust on CI or locally.
 
 📖 **[Documentation](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Tutorial](https://bained.github.io/vba-emulator/tutorial.html)** ·
+🤖 **[AI documentation](docs/ai/llms.txt)** ·
 📦 **[Download v1.0.1](https://github.com/bained/vba-emulator/releases/latest)**
+
+> 🤖 **Using an AI to write VBA?** This repo ships **[132 Markdown files
+> written for AI assistants](docs/ai/)** — one page per function, every
+> constant, every lint rule, and the complete list of what does *not*
+> work. Start at **[`docs/ai/llms.txt`](docs/ai/llms.txt)**, or grab
+> **[everything in one file](docs/ai/llms-full.txt)** if your chat cannot
+> fetch links. Fingerprint files for agents:
+> [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md).
 
 > 🇧🇬 **На български:** [`README_BG.md`](README_BG.md) — по-подробната версия с всички измерени детайли.
 
@@ -100,6 +109,60 @@ message, it just hangs.
 (`Err`, `Application`, `ThisWorkbook`, `Cells`…), about other procedures in the
 module (recursion), and about UserForm control naming (`tbXxx`, `cbXxx`,
 `lstXxx`…). Without that it produced 200+ false positives on a real project.
+
+---
+
+## AI documentation — for assistants, not for browsing
+
+`docs/ai/` is a **machine-oriented copy of the documentation**: 132
+Markdown files, one per topic, written so that an AI assistant can fetch
+exactly the page it needs instead of guessing.
+
+This exists because VBA is the language models are *most* confidently
+wrong about. Every page records what this binary actually does, measured
+against real Excel — including the behaviours that will silently mislead
+you:
+
+```vba
+Dim r As Range
+Set r = Range("A1")
+Debug.Print "[" & r.Value & "]"     ' prints [] — no error, no warning
+```
+
+**Start at [`docs/ai/llms.txt`](docs/ai/llms.txt)** — a map of all 103
+builtin functions, 127 constants, the statements, the operators and the
+11 lint rules, one line each, with absolute URLs so the links work over
+plain HTTP.
+
+| Page | What it answers |
+|---|---|
+| [`llms.txt`](docs/ai/llms.txt) | the map of everything |
+| [`limits.md`](docs/ai/limits.md) | 🔴 **what does NOT work** — read before writing code |
+| [`ai-workflow.md`](docs/ai/ai-workflow.md) | prompting patterns that produce correct macros |
+| [`00-overview.md`](docs/ai/00-overview.md) | what the tool is, in two minutes |
+| [`02-cli.md`](docs/ai/02-cli.md) | every flag, every exit code |
+| [`03-sandbox.md`](docs/ai/03-sandbox.md) · [`04-shell.md`](docs/ai/04-shell.md) | file access and process execution |
+| [`05-lint.md`](docs/ai/05-lint.md) · [`06-objects.md`](docs/ai/06-objects.md) | the 11 rules; Collection, Dictionary, classes |
+| [`builtins/`](docs/ai/builtins/) | one page per function, grouped by topic, each with `_all.md` |
+| [`constants/`](docs/ai/constants/) · [`syntax/`](docs/ai/syntax/) | exact values; statements, operators, keywords |
+| [`examples/`](docs/ai/examples/) | complete programs, every output verified |
+| [`_FIXED.md`](docs/ai/_FIXED.md) | every bug found this way, with the measurement |
+
+**Every code sample in `docs/ai/` was executed** against the binary and
+its output captured, so the documentation cannot show code that does not
+work. A test (`tests/readme_examples.rs`, `tests/doc_bugs.rs`) fails if a
+documented example drifts from the binary.
+
+### Agent entry points
+
+| File | For |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | the cross-vendor convention — Claude, Codex, Cursor, Gemini, Copilot |
+| [`CLAUDE.md`](CLAUDE.md) | Claude Code reads this directly |
+| [`docs/ai/llms.txt`](docs/ai/llms.txt) | the [llms.txt](https://llmstxt.org/) standard |
+
+Point an assistant at `AGENTS.md` or `docs/ai/llms.txt` and it has the
+whole language, the measured quirks and the "do not use this" list.
 
 ---
 

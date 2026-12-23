@@ -4,6 +4,69 @@
 
 Целта е да пишеш чист VBA (който работи и в реален Excel VBA editor), но да го тестваш автоматично от Rust на CI/локално.
 
+📖 **[Документация](https://bained.github.io/vba-emulator/)** ·
+🎓 **[Урок](https://bained.github.io/vba-emulator/tutorial.html)** ·
+🤖 **[AI документация](docs/ai/llms.txt)** ·
+📦 **[Изтегли v1.0.1](https://github.com/bained/vba-emulator/releases/latest)**
+
+> 🇬🇧 **In English:** [`README.md`](README.md) — the primary README.
+
+---
+
+## 🤖 AI документация — за асистенти, не за разглеждане
+
+`docs/ai/` е **копие на документацията, направено за машини**: 132
+Markdown файла, по един на тема, така че AI асистент да изтегли точно
+страницата, която му трябва, вместо да гадае.
+
+Причината да съществува: VBA е езикът, за който езиковите модели
+грешат най-**уверено**. Всяка страница записва какво този бинарник
+наистина прави, измерено срещу реален Excel — включително поведенията,
+които подвеждат **тихо**:
+
+```vba
+Dim r As Range
+Set r = Range("A1")
+Debug.Print "[" & r.Value & "]"     ' печата [] — без грешка, без предупреждение
+```
+
+**Започни от [`docs/ai/llms.txt`](docs/ai/llms.txt)** — карта на всички
+103 вградени функции, 127 константи, изразите, операторите и 11-те
+lint правила, по един ред на всяко, с абсолютни URL адреси, така че
+линковете да работят през обикновен HTTP.
+
+| Страница | Какво отговаря |
+|---|---|
+| [`llms.txt`](docs/ai/llms.txt) | картата на всичко |
+| [`llms-full.txt`](docs/ai/llms-full.txt) | всичко в **един файл** (за чатове без fetch) |
+| [`limits.md`](docs/ai/limits.md) | 🔴 **какво НЕ работи** — чети преди да пишеш код |
+| [`ai-workflow.md`](docs/ai/ai-workflow.md) | как се пита, за да излиза правилен VBA |
+| [`02-cli.md`](docs/ai/02-cli.md) | всеки флаг, всеки exit код |
+| [`03-sandbox.md`](docs/ai/03-sandbox.md) · [`04-shell.md`](docs/ai/04-shell.md) | достъп до файлове и стартиране на процеси |
+| [`05-lint.md`](docs/ai/05-lint.md) · [`06-objects.md`](docs/ai/06-objects.md) | 11-те правила; Collection, Dictionary, класове |
+| [`builtins/`](docs/ai/builtins/) | по една страница на функция, с `_all.md` за цяла група |
+| [`constants/`](docs/ai/constants/) · [`syntax/`](docs/ai/syntax/) | точни стойности; изрази, оператори, ключови думи |
+| [`examples/`](docs/ai/examples/) | цели програми, всеки изход проверен |
+| [`_FIXED.md`](docs/ai/_FIXED.md) | всеки открит бъг, с измерването |
+
+**Всеки пример в `docs/ai/` е изпълнен** срещу бинарника и изходът му е
+записан — затова документацията не може да показва код, който не работи.
+Тест (`tests/readme_examples.rs`, `tests/doc_bugs.rs`) пада, ако пример
+се разминае с бинарника.
+
+### Входни точки за агенти
+
+| Файл | За |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | междудоставчиковата конвенция — Claude, Codex, Cursor, Gemini, Copilot |
+| [`CLAUDE.md`](CLAUDE.md) | Claude Code го чете директно |
+| [`docs/ai/llms.txt`](docs/ai/llms.txt) | стандартът [llms.txt](https://llmstxt.org/) |
+
+Дай на асистента `AGENTS.md` или `docs/ai/llms.txt` — и той има целия
+език, измерените особености и списъка „това не го ползвай“.
+
+---
+
 ## Какво прави (засега)
 
 - ✅ **Lexer** — токени на VBA (Sub/Function/If/For/Do/...), стрингове с escaping (`""`), коментари (`'`), line-continuation (`_`).
