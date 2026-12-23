@@ -47,7 +47,12 @@ stderr unless the file cannot be read.
 | **L9** | Error | `Print #f, a, b` — a **comma** between file-print arguments | **COMPILE ERROR** — unlike `Debug.Print`, `Print #` accepts only `;` |
 | **L10** | Error | `Print #f` with **no** arguments | **COMPILE ERROR** — use `Print #f, ""` for a blank line |
 | **L11** | Error | `Len(<numeric literal>)` | **COMPILE ERROR** — `Len` takes `String` or `Variant` |
-| **L12** | Error | The **same procedure name twice** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
+| **L12** | Error | The **same procedure name twice** with the **same kind** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
+
+⚠️ **L12 does not fire for `Property Get` + `Property Let`/`Set`.** In Excel
+those are **one** property with two accessors — the standard read/write
+pattern. Before v1.0.3 the emulator rejected every such property; now the
+check compares the **kind** as well as the name.
 
 **Only L7 is a warning.** Every other rule is something Excel would
 refuse or fail on, which is why `--lint` exits `1` for them.

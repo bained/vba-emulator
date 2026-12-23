@@ -309,7 +309,21 @@ impl Interp {
                 self.env.assign(&d.name, val);
             }
             for proc_def in module.procedures {
-                self.procedures.add(proc_def);
+                // Property Get/Let/Set имат едно и също име — в Excel това е
+                // ЕДНО свойство с два достъпа (B13). За да не се презапишат,
+                // ползваме суфикс, както при класовете.
+                let suffix = match proc_def.kind {
+                    ProcedureKind::PropertyGet => "::get",
+                    ProcedureKind::PropertyLet => "::let",
+                    ProcedureKind::PropertySet => "::set",
+                    _ => "",
+                };
+                if suffix.is_empty() {
+                    self.procedures.add(proc_def);
+                } else {
+                    let key = format!("{}{}", proc_def.name, suffix);
+                    self.procedures.add_qualified(&key, proc_def);
+                }
             }
             self.check_duplicates()?;
             Ok(())
@@ -516,6 +530,23 @@ impl Interp {
         }
         // Не е процедура от кода → пробваме вградените (вкл. файловите).
         self.invoke(name, args)
+    }
+
+    /// Дали `name` е **процедура-`Sub`** от заредения проект.
+    ///
+    /// Използва се от `Stmt::ExprStmt`, за да реши дали голо име на собствен
+    /// ред е извикване (виж бележката там). Само `Sub`:
+    ///
+    /// * `Function` на собствен ред е безсмислен израз, но извикването му
+    ///   също е безвредно — Excel не прави разлика. Важното е да НЕ
+    ///   извикваме `Function`, когато потребителят е написал име на
+    ///   променлива: `x` на собствен ред (typo) не бива да вика функция `x`.
+    /// * `Property Get` **не** се вика така (само през `obj.Prop`).
+    fn is_known_sub(&self, name: &str) -> bool {
+        self.procedures
+            .get(name)
+            .map(|p| p.def.kind == ProcedureKind::Sub)
+            .unwrap_or(false)
     }
 
     /// Ако `name` е `Dim ... As New <Клас>` и още не е инстанциран — създава
@@ -1126,6 +1157,33 @@ impl Interp {
             Stmt::Label { .. } => Ok(ControlFlow::Normal),
             Stmt::GoTo { label } => Ok(ControlFlow::GoTo(label.clone())),
             Stmt::ExprStmt { expr } => {
+                // ------------------------------------------------------------------
+                // Голо име на собствен ред, което е **процедура от друг модул**
+                // ------------------------------------------------------------------
+                //
+                // Парсерът не може да знае за процедурите в другите модули
+                // (той вижда само своя файл — `known_subs`), затова там такова
+                // име става `ExprStmt { Var(name) }`. За `Public Sub Inc()` в
+                // друг модул това значеше: четем (несъществуваща) променлива
+                // `Inc` → `Empty` → **нищо не се извиква и няма грешка**.
+                //
+                // Реален ефект (докладван): агрегатор вика тестова група от
+                // друг модул → всяка проверка се губи тихо → отчет
+                // „TOTAL: 0 PASS, 0 FAIL“, exit 0 — зелен пакет, който не е
+                // тествал нищо.
+                //
+                // Excel: голо име на собствен ред е извикване. Затова тук,
+                // където `self.procedures` е известна, го извикваме. Само за
+                // `Sub` (процедура без върната стойност): `TryMoneyValue = True`
+                // е присвояване и не минава оттук (то е `Stmt::Assign`).
+                if let Expr::Var(name) = expr {
+                    if !name.starts_with('.') && self.is_known_sub(name) {
+                        return match self.call_with_ast(name, &[]) {
+                            Ok(_) => Ok(ControlFlow::Normal),
+                            Err(e) => Err(e),
+                        };
+                    }
+                }
                 self.eval(expr)?;
                 Ok(ControlFlow::Normal)
             }
@@ -2432,6 +2490,22 @@ impl Interp {
                 if let Some(v) = self.env.value(name) {
                     return Ok(v);
                 }
+                // ------------------------------------------------------------------
+                // Модулно `Public Property Get Name()` — чете се като `Name`.
+                //
+                // В модул (не в клас) `Property Get Total` + `Property Let Total`
+                // е едно свойство с два достъпа (B13). Четенето минава през
+                // този път: `Debug.Print Total` → `Total::get`.
+                // ------------------------------------------------------------------
+                if let Some(proc) = self.procedures.get(&format!("{}::get", name)).cloned() {
+                    if !proc.def.params.is_empty() {
+                        return Err(VbaError::runtime(format!(
+                            "module property `{}` needs an argument - use `{}(...)`",
+                            name, name
+                        )));
+                    }
+                    return self.call_def(&proc.def, &[]);
+                }
                 // `.name` в `With` блок: разрешаваме спрямо `with_stack`.
                 // (`Debug.Print .recordCount`, `Len(.Text)`)
                 if let Some(rel) = name.strip_prefix('.') {
@@ -2601,6 +2675,17 @@ impl Interp {
                 // а извикване (вж. `builtins/math/csng.md`).
                 if let Some(kind) = single_type_query(name, args, &self.var_types) {
                     return Ok(kind);
+                }
+                // ------------------------------------------------------------------
+                // Модулно `Public Property Get Name(...)` — чете се като `Name(...)`.
+                //
+                // В модул `Property Get usrMeas(usrId As Long, Optional ...)` се
+                // вика като `usrMeas(7)` (реален код — виж
+                // `tests/parser_features.rs::optional_param_with_default_value`).
+                // ------------------------------------------------------------------
+                let getter = format!("{}::get", name);
+                if self.procedures.contains(&getter) {
+                    return self.call_with_ast(&getter, args);
                 }
                 // 1) Потребителска процедура — през AST, за да работят `ByRef`.
                 if self.procedures.contains(name) {

@@ -8,7 +8,7 @@ The goal of this project is to **mirror Excel**, not to be a more
 forgiving language. Every bug below was a case where the emulator
 disagreed with Excel.
 
-## v1.0.2 — found by a real accounting project
+## v1.0.3 — found by a real accounting project
 
 Reported against `1.0.1` with runnable repros by a user building an Excel
 tax tool (`Investicii/T212`, ~1500 lines of VBA + 97 tests). Numbers in
@@ -65,6 +65,50 @@ unaffected.
 and the interpreter resolved `rates` as a procedure name. Fixed by
 dispatching user procedures through `call_with_ast`, which reads the
 argument expressions (and so can pass them by reference).
+
+## v1.0.3 — the open bugs after 1.0.3 (same project)
+
+Reported against `1.0.3` by the same accounting project, with runnable
+repros (`Investicii/T212/docs/emulator-bugs/OPEN-BUGS.md`).
+
+| ID | Bug | Before | After | Test |
+|---|---|---|---|---|
+| **B13** | `Property Get X` + `Property Let X` (one name, two accessors) | `Ambiguous name detected` + lint L12 — **no read/write property could compile** | one property, `Total=1` | `bug83_property_get_and_let_share_one_name` |
+| **B16** | module-level variable written through a call that goes **via another module** | write silently dropped (`pass=1`, or `0`) | `pass=2` | `bug84_module_state_survives_a_call_through_another_module` |
+| **B16** (root) | bare `Sub` name on its own line, defined in **another module** | read as a variable → **call silently skipped** | it is a call | `bug84_bare_sub_name_from_another_module_is_a_call` |
+| **B14** | `--project <dir> <Procedure>` | `--project cannot be combined with file arguments` | runs the procedure | `bug85_project_mode_accepts_a_procedure_name` |
+
+### What was actually wrong
+
+**B16 — the dangerous one.** `TRACE` showed the module-level `mCount` was
+correctly defined in `scopes[0]`, yet `Inc` never ran: there was **no**
+assignment at all. Cause: `known_subs` in the parser is built from the
+tokens of **one file**, so a bare `Inc` on its own line in *another* module
+became `ExprStmt { Var("Inc") }` — a read of a non-existent variable, which
+is `Empty` and does nothing, silently.
+
+Fix: `Stmt::ExprStmt` now asks the interpreter's `procedures` table. A bare
+name that is a `Sub` is a call — exactly Excel's rule. The parser stays
+module-local (it must not know about other modules); the decision moved to
+where the whole project **is** known.
+
+**A wrong hypothesis, recorded.** The report said 1.0.3 gives `pass=1`.
+Measured: it gives `pass=0` (in one file too). The difference matters —
+`Reset` and `Bump` both resolved to nothing, so the count never moved.
+Believing the report's number would have sent me looking for a lost write
+instead of a skipped call.
+
+**B13.** `ProcedureTable::add` treated *any* repeated name as a duplicate.
+`Property Get X` + `Property Let X` is one property with two accessors —
+the standard read/write pattern — so every such class failed to lint **and**
+to run. Fix: compare the **kind** as well as the name, both in the
+interpreter and in lint L12 (same file and across files). Module-level
+`Property Get` also needed a read path (`Total` → `Total::get`), which
+`Expr::Var`/`Expr::Call` now have.
+
+**B14.** Two separate defects: `--project` rejected every positional
+argument (so only `Main` could run), and it only scanned `.bas`/`.cls`, so
+a `--project` over a folder of `.vba` files found nothing.
 
 | # | Bug | Status |
 |---|---|---|

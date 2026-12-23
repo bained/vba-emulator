@@ -118,6 +118,11 @@ impl Env {
     pub fn value(&self, name: &str) -> Option<VbaValue> {
         self.get(name).map(|v| v.clone())
     }
+
+    /// Брой обхвати в стека (за диагностика).
+    pub fn depth(&self) -> usize {
+        self.scopes.len()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -149,18 +154,32 @@ impl ProcedureTable {
 
     pub fn add(&mut self, def: ProcedureDef) {
         let key = def.name.to_lowercase();
-        if self.map.contains_key(&key) {
-            self.duplicates.push(def.name.clone());
+        // ⚠️ `Property Get` + `Property Let`/`Set` с еднакво име НЕ са
+        // дубликат: в Excel това е едно свойство с два достъпа — единственият
+        // начин за read/write property. Затова сравняваме и ВИДА.
+        // (Преди всяко повторено име се броеше за дубликат и всеки клас с
+        // `Property Get` + `Property Let` не можеше нито да се линтва, нито
+        // да се пусне — B13 в доклада.)
+        if let Some(existing) = self.map.get(&key) {
+            if existing.def.kind == def.kind {
+                self.duplicates.push(def.name.clone());
+            }
         }
         self.map.insert(key, Procedure { def });
     }
 
     /// Регистрира процедура с **квалифициран** ключ (напр. `clsCounter.Get`),
     /// за да не се смесват методите на различни класове.
+    ///
+    /// Ключовете на Property Get/Let/Set вече имат суфикс (`::get`/`::let`/
+    /// `::set`), значи не се сблъскват — тук сравнението по вид е излишно, но
+    /// е безвредно и пази инварианта.
     pub fn add_qualified(&mut self, key: &str, def: ProcedureDef) {
         let key = key.to_lowercase();
-        if self.map.contains_key(&key) {
-            self.duplicates.push(def.name.clone());
+        if let Some(existing) = self.map.get(&key) {
+            if existing.def.kind == def.kind {
+                self.duplicates.push(def.name.clone());
+            }
         }
         self.map.insert(key, Procedure { def });
     }

@@ -1,8 +1,8 @@
-# vba-emulator 1.0.2
+# vba-emulator 1.0.3
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 601 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 606 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -51,17 +51,17 @@ against the emulator and against real Excel.
   they raise `Err 6`, exactly like Excel. (Added in 1.0.1.)
 - `CBool("False")` is `False`; `CBool("abc")` raises `Err 13`.
 - `Sqr(-1)` and `Log(0)` raise `Err 5`.
-- **`ByRef` is real** (since 1.0.2): a parameter without a modifier is a
+- **`ByRef` is real** (since 1.0.3): a parameter without a modifier is a
   reference, so `Sub AddOne(x As Long): x = x + 1` changes the caller's
   variable. The write goes back to a plain variable, an array element
   (`a(2)`) and a class field (`obj.Prop`, through `Property Let`).
   `ByVal` and expressions (`AddOne n + 1`) stay copies — as in Excel.
-- **Classes work** (since 1.0.2): `Set x = New MyClass` and
+- **Classes work** (since 1.0.3): `Set x = New MyClass` and
   `Dim x As New MyClass` (lazy — created on first use). A class method may
   call functions from standard modules: one project, one namespace.
-- **One project, several modules** (since 1.0.2):
+- **One project, several modules** (since 1.0.3):
   `vba-emulator modFx.bas CostBook.cls main.bas` or `--project src/`.
-- **Duplicate procedure names are a compile error** (since 1.0.2):
+- **Duplicate procedure names are a compile error** (since 1.0.3):
   `Ambiguous name detected`, exactly as Excel. `--lint` reports `L12`.
 - **`Input$(n, #f)`** reads n characters from an open file; with `LOF(f)`
   it is the way to read a whole CSV into one string.

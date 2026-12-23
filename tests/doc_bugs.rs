@@ -4184,3 +4184,175 @@ End Sub
 "#);
     assert_eq!(out, vec!["Double"], "known gap: `!` suffix is not Single");
 }
+
+// ==========================================================================
+// v1.0.3 — the open bugs from the same accounting project after 1.0.2
+// ==========================================================================
+
+/// **B13** — `Property Get X` + `Property Let X` is **one** property with two
+/// accessors, not a duplicate. Before, every read/write property was rejected
+/// as `Ambiguous name detected` (and lint reported L12).
+#[test]
+fn bug83_property_get_and_let_share_one_name() {
+    let out = run(r#"
+Public Property Get Total() As Double
+    Total = 1
+End Property
+
+Public Property Let Total(ByVal v As Double)
+End Property
+
+Sub Main()
+    Debug.Print "Total="; Total
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec!["Total=1"],
+        "Get+Let is one property, not a duplicate"
+    );
+}
+
+/// Two `Sub`s with the same name are still a compile error (the real reason
+/// L12 exists) — the B13 fix must not weaken that.
+#[test]
+fn bug83_two_subs_with_the_same_name_are_still_an_error() {
+    let mut i = Interp::new();
+    let err = i
+        .load(
+            r#"Sub Main()
+End Sub
+Sub DoIt()
+End Sub
+Sub DoIt()
+End Sub
+"#,
+        )
+        .expect_err("two Subs with one name must be refused");
+    assert!(
+        err.to_string().contains("Ambiguous name detected"),
+        "{}",
+        err
+    );
+}
+
+/// **B16** — a module-level variable written through a call that goes
+/// **through another module** must keep its value (Excel: `pass=2`).
+///
+/// This was the dangerous one: the write was silently dropped, so a test
+/// harness aggregating from another module reported `0 PASS, 0 FAIL` with
+/// exit `0` — a green suite that tested nothing.
+#[test]
+fn bug84_module_state_survives_a_call_through_another_module() {
+    let mut i = Interp::new();
+    // H — owns the state.
+    i.load(
+        r#"Attribute VB_Name = "Harness"
+Private mPass As Long
+Public Sub Reset()
+    mPass = 0
+End Sub
+Public Sub Bump()
+    mPass = mPass + 1
+End Sub
+Public Function GetPass() As Long
+    GetPass = mPass
+End Function
+"#,
+    )
+    .expect("load harness");
+    // M — a middle module that calls the owner on behalf of someone else.
+    i.load(
+        r#"Attribute VB_Name = "Middle"
+Public Sub DoBump()
+    Bump
+End Sub
+"#,
+    )
+    .expect("load middle");
+    // X — the caller.
+    i.load(
+        r#"Attribute VB_Name = "Caller"
+Public Sub Run()
+    Reset
+    Bump
+    DoBump
+    Debug.Print "pass=" & GetPass()
+End Sub
+"#,
+    )
+    .expect("load caller");
+    i.call("Run", &[]).expect("call");
+    assert_eq!(
+        i.output.borrow().lines,
+        vec!["pass=2"],
+        "the call through `Middle` must reach `Harness`'s state"
+    );
+}
+
+/// A bare `Sub` name on its own line, defined in **another module**, is a call
+/// (Excel semantics). Before, it was read as a variable and silently did
+/// nothing — this is the root of bug84.
+#[test]
+fn bug84_bare_sub_name_from_another_module_is_a_call() {
+    let mut i = Interp::new();
+    i.load(
+        r#"Attribute VB_Name = "Lib"
+Public Function Hits() As Long
+    Hits = mHits
+End Function
+Private mHits As Long
+Public Sub Hit()
+    mHits = mHits + 1
+End Sub
+"#,
+    )
+    .expect("load lib");
+    i.load(
+        r#"Attribute VB_Name = "Driver"
+Public Sub Run()
+    Hit
+    Hit
+    Debug.Print "hits=" & Hits()
+End Sub
+"#,
+    )
+    .expect("load driver");
+    i.call("Run", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["hits=2"]);
+}
+
+/// **B14** — `--project <dir> <Procedure>` runs that procedure.
+///
+/// The CLI is exercised through `parse_args` indirectly: the public entry is
+/// `main`, so this test drives the binary the same way a user would.
+#[test]
+fn bug85_project_mode_accepts_a_procedure_name() {
+    let dir = std::env::temp_dir().join("vba_emu_bug85");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("mod.bas"),
+        "Attribute VB_Name = \"mod\"\nSub Main()\n    Debug.Print \"Main runs\"\nEnd Sub\nPublic Sub Report()\n    Debug.Print \"Report runs\"\nEnd Sub\n",
+    )
+    .expect("write");
+
+    let bin = env!("CARGO_BIN_EXE_vba-emulator");
+    let out = std::process::Command::new(bin)
+        .arg("--project")
+        .arg(&dir)
+        .arg("Report")
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "expected success, got {:?} / {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("Report runs"),
+        "`--project dir Report` must run `Report`, got: {stdout}"
+    );
+}

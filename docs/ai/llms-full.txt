@@ -12,11 +12,11 @@ Source: https://github.com/bained/vba-emulator
 
 
 <!-- ===== docs/ai/llms.txt ===== -->
-# vba-emulator 1.0.2
+# vba-emulator 1.0.3
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 601 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 606 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -65,17 +65,17 @@ against the emulator and against real Excel.
   they raise `Err 6`, exactly like Excel. (Added in 1.0.1.)
 - `CBool("False")` is `False`; `CBool("abc")` raises `Err 13`.
 - `Sqr(-1)` and `Log(0)` raise `Err 5`.
-- **`ByRef` is real** (since 1.0.2): a parameter without a modifier is a
+- **`ByRef` is real** (since 1.0.3): a parameter without a modifier is a
   reference, so `Sub AddOne(x As Long): x = x + 1` changes the caller's
   variable. The write goes back to a plain variable, an array element
   (`a(2)`) and a class field (`obj.Prop`, through `Property Let`).
   `ByVal` and expressions (`AddOne n + 1`) stay copies — as in Excel.
-- **Classes work** (since 1.0.2): `Set x = New MyClass` and
+- **Classes work** (since 1.0.3): `Set x = New MyClass` and
   `Dim x As New MyClass` (lazy — created on first use). A class method may
   call functions from standard modules: one project, one namespace.
-- **One project, several modules** (since 1.0.2):
+- **One project, several modules** (since 1.0.3):
   `vba-emulator modFx.bas CostBook.cls main.bas` or `--project src/`.
-- **Duplicate procedure names are a compile error** (since 1.0.2):
+- **Duplicate procedure names are a compile error** (since 1.0.3):
   `Ambiguous name detected`, exactly as Excel. `--lint` reports `L12`.
 - **`Input$(n, #f)`** reads n characters from an open file; with `LOF(f)`
   it is the way to read a whole CSV into one string.
@@ -498,7 +498,7 @@ next begins). After the files, the next word is the procedure to run
 (default `Main`), and everything after it is passed to that procedure as
 `String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.2`.
+Verified behaviour of `vba-emulator 1.0.3`.
 
 ## Options
 
@@ -513,7 +513,7 @@ Verified behaviour of `vba-emulator 1.0.2`.
 | `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
 | `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.2` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.3` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -1009,7 +1009,12 @@ stderr unless the file cannot be read.
 | **L9** | Error | `Print #f, a, b` — a **comma** between file-print arguments | **COMPILE ERROR** — unlike `Debug.Print`, `Print #` accepts only `;` |
 | **L10** | Error | `Print #f` with **no** arguments | **COMPILE ERROR** — use `Print #f, ""` for a blank line |
 | **L11** | Error | `Len(<numeric literal>)` | **COMPILE ERROR** — `Len` takes `String` or `Variant` |
-| **L12** | Error | The **same procedure name twice** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
+| **L12** | Error | The **same procedure name twice** with the **same kind** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
+
+⚠️ **L12 does not fire for `Property Get` + `Property Let`/`Set`.** In Excel
+those are **one** property with two accessors — the standard read/write
+pattern. Before v1.0.3 the emulator rejected every such property; now the
+check compares the **kind** as well as the name.
 
 **Only L7 is a warning.** Every other rule is something Excel would
 refuse or fail on, which is why `--lint` exits `1` for them.
@@ -1407,7 +1412,7 @@ QuickSort ks, LBound(ks), UBound(ks)
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.2`.
+> Every claim below is verified against `vba-emulator 1.0.3`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.
@@ -1559,12 +1564,12 @@ manual character loop.
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
 
-## 5b. No longer limits — fixed in v1.0.2
+## 5b. No longer limits — fixed in v1.0.3
 
-These were **silent** wrong answers before v1.0.2 (a report printed `0`
+These were **silent** wrong answers before v1.0.3 (a report printed `0`
 with no error). They now match Excel, so **do use them**:
 
-| Feature | Before v1.0.2 | Now |
+| Feature | Before v1.0.3 | Now |
 |---|---|---|
 | `ByRef` parameter, whole variable (`b = n`, `s = tmp`) | caller kept the old value — **silently** | ✅ reaches the caller |
 | `ReDim v(5)` on a `ByRef` Variant parameter | caller's array vanished (`IsArray` → `False`) | ✅ resizes the caller's array |
@@ -1578,6 +1583,11 @@ with no error). They now match Excel, so **do use them**:
 | `Debug.Print` lines before a runtime error | lost by the CLI | ✅ printed before the error |
 | several `.bas`/`.cls` files | one file only; concat by hand | ✅ `vba-emulator a.bas b.cls main.bas` or `--project dir/` |
 | procedure argument on the CLI | `too many arguments` | ✅ `vba-emulator file.bas Proc arg1 arg2` |
+| `Property Get X` + `Property Let X` (one name) | rejected as a **duplicate** — no read/write property could compile | ✅ one property with two accessors (v1.0.3) |
+| bare `Sub` name on its own line, defined in **another module** | read as a variable → **the call never happened**, silently | ✅ it is a call (v1.0.3) |
+| module variable written via a call **through another module** | write silently dropped — a test harness reported `0 PASS` with exit 0 | ✅ works (v1.0.3) |
+| `--project <dir> <Procedure>` | `--project cannot be combined with file arguments` | ✅ runs that procedure (v1.0.3) |
+| `--project` over a folder of `.vba` files | `no .bas/.cls files found` | ✅ `.bas`, `.cls` and `.vba` (v1.0.3) |
 
 ⚠️ **What `ByRef` does NOT reach**: a `ByVal` parameter (a copy, by design)
 and an **expression** such as `AddOne n + 1` — there is no variable to

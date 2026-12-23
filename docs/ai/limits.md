@@ -1,7 +1,7 @@
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.2`.
+> Every claim below is verified against `vba-emulator 1.0.3`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.
@@ -153,12 +153,12 @@ manual character loop.
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
 
-## 5b. No longer limits — fixed in v1.0.2
+## 5b. No longer limits — fixed in v1.0.3
 
-These were **silent** wrong answers before v1.0.2 (a report printed `0`
+These were **silent** wrong answers before v1.0.3 (a report printed `0`
 with no error). They now match Excel, so **do use them**:
 
-| Feature | Before v1.0.2 | Now |
+| Feature | Before v1.0.3 | Now |
 |---|---|---|
 | `ByRef` parameter, whole variable (`b = n`, `s = tmp`) | caller kept the old value — **silently** | ✅ reaches the caller |
 | `ReDim v(5)` on a `ByRef` Variant parameter | caller's array vanished (`IsArray` → `False`) | ✅ resizes the caller's array |
@@ -172,6 +172,11 @@ with no error). They now match Excel, so **do use them**:
 | `Debug.Print` lines before a runtime error | lost by the CLI | ✅ printed before the error |
 | several `.bas`/`.cls` files | one file only; concat by hand | ✅ `vba-emulator a.bas b.cls main.bas` or `--project dir/` |
 | procedure argument on the CLI | `too many arguments` | ✅ `vba-emulator file.bas Proc arg1 arg2` |
+| `Property Get X` + `Property Let X` (one name) | rejected as a **duplicate** — no read/write property could compile | ✅ one property with two accessors (v1.0.3) |
+| bare `Sub` name on its own line, defined in **another module** | read as a variable → **the call never happened**, silently | ✅ it is a call (v1.0.3) |
+| module variable written via a call **through another module** | write silently dropped — a test harness reported `0 PASS` with exit 0 | ✅ works (v1.0.3) |
+| `--project <dir> <Procedure>` | `--project cannot be combined with file arguments` | ✅ runs that procedure (v1.0.3) |
+| `--project` over a folder of `.vba` files | `no .bas/.cls files found` | ✅ `.bas`, `.cls` and `.vba` (v1.0.3) |
 
 ⚠️ **What `ByRef` does NOT reach**: a `ByVal` parameter (a copy, by design)
 and an **expression** such as `AddOne n + 1` — there is no variable to

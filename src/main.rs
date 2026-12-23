@@ -184,10 +184,14 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
     }
 
     // `--project <dir>` → всички .bas/.cls файлове в папката (сортирани).
+    //
+    // Позиционните аргументи при `--project` НЕ са файлове — те са име на
+    // процедура + нейните аргументи (`--project src/ RunCsv 2024`). Преди
+    // всеки позиционен аргумент се отхвърляше като „file argument“, значи
+    // при `--project` можеше да се пусне само `Main` (B14).
+    let mut project_rest: Vec<String> = Vec::new();
     let files: Vec<String> = if let Some(dir) = &project_dir {
-        if !positional.is_empty() {
-            return Err("--project cannot be combined with file arguments".to_string());
-        }
+        project_rest = positional.clone();
         let mut found: Vec<String> = Vec::new();
         let rd = fs::read_dir(dir).map_err(|e| format!("--project {}: {}", dir, e))?;
         for entry in rd.flatten() {
@@ -197,13 +201,16 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .to_lowercase();
-            if ext == "bas" || ext == "cls" {
+            // `.vba` е разширението на самите тестови файлове на емулатора —
+            // без него `--project dir/` не вижда `r14-project-with-procedure.vba`
+            // и отказва с „no .bas/.cls files found“.
+            if ext == "bas" || ext == "cls" || ext == "vba" {
                 found.push(p.to_string_lossy().to_string());
             }
         }
         found.sort();
         if found.is_empty() {
-            return Err(format!("--project {}: no .bas/.cls files found", dir));
+            return Err(format!("--project {}: no .bas/.cls/.vba files found", dir));
         }
         found
     } else {
@@ -241,7 +248,12 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         n_files = files.len();
     }
     let files = files[..n_files].to_vec();
-    let rest: Vec<String> = positional.iter().skip(n_files).cloned().collect();
+    // При `--project` процедурата идва от позиционните аргументи (не от файлове).
+    let rest: Vec<String> = if project_dir.is_some() {
+        project_rest
+    } else {
+        positional.iter().skip(n_files).cloned().collect()
+    };
     let procedure = rest.first().cloned().unwrap_or_else(|| "Main".to_string());
     let proc_args: Vec<String> = rest.iter().skip(1).cloned().collect();
 
@@ -406,8 +418,11 @@ fn main() -> ExitCode {
 fn lint_files(files: &[String], strict: bool) -> ExitCode {
     let mut any_err = false;
     let mut any_issue = false;
-    // (file, proc name lowercase, original) — за проверка на дубликати.
-    let mut seen: Vec<(String, String, String)> = Vec::new();
+    // (file, proc name lowercase, kind) — за проверка на дубликати.
+    //
+    // ⚠️ Видът е част от ключа: `Property Get Total` в един файл и
+    // `Property Let Total` в друг не са дубликат (B13).
+    let mut seen: Vec<(String, String, vba_emulator::ast::ProcedureKind)> = Vec::new();
     let mut dup_reported = false;
 
     for file in files {
@@ -458,7 +473,9 @@ fn lint_files(files: &[String], strict: bool) -> ExitCode {
                 if p.name == vba_emulator::parser::MODULE_FIELD_MARKER {
                     continue;
                 }
-                if let Some((other_file, _, _)) = seen.iter().find(|(_, l, _)| *l == lower) {
+                if let Some((other_file, _, _)) =
+                    seen.iter().find(|(_, l, k)| *l == lower && *k == p.kind)
+                {
                     println!(
                         "ERROR L12: `{}` is declared in both `{}` and `{}` - \
                          Excel says \"Ambiguous name detected\". Rename one of them.",
@@ -467,7 +484,7 @@ fn lint_files(files: &[String], strict: bool) -> ExitCode {
                     any_err = true;
                     dup_reported = true;
                 } else {
-                    seen.push((file.clone(), lower, p.name.clone()));
+                    seen.push((file.clone(), lower, p.kind));
                 }
             }
         } else if !dup_reported {
@@ -524,13 +541,19 @@ fn lint_one(
     // Excel: `Ambiguous name detected` (compile error). Преди `lint` не
     // виждаше такова нещо, а интерпретаторът тихо ползваше **последната**
     // дефиниция — `r11` (`212`, макар файлът да е `474`) печаташе `second`.
-    let mut seen_in_file: Vec<String> = Vec::new();
+    //
+    // ⚠️ Само при **еднакъв вид**: `Property Get Total` + `Property Let Total`
+    // е едно свойство с два достъпа, не дубликат (B13).
+    let mut seen_in_file: Vec<(String, vba_emulator::ast::ProcedureKind)> = Vec::new();
     for p in &module.procedures {
         if p.name == vba_emulator::parser::MODULE_FIELD_MARKER {
             continue;
         }
         let lower = p.name.to_lowercase();
-        if seen_in_file.contains(&lower) {
+        if seen_in_file
+            .iter()
+            .any(|(n, k)| *n == lower && *k == p.kind)
+        {
             issues.push(vba_emulator::lint::Issue {
                 code: "L12",
                 severity: vba_emulator::lint::Severity::Error,
@@ -542,7 +565,7 @@ fn lint_one(
                 ),
             });
         } else {
-            seen_in_file.push(lower);
+            seen_in_file.push((lower, p.kind));
         }
     }
     issues.sort_by(|a, b| a.line.cmp(&b.line).then(a.code.cmp(&b.code)));

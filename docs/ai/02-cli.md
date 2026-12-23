@@ -13,7 +13,7 @@ next begins). After the files, the next word is the procedure to run
 (default `Main`), and everything after it is passed to that procedure as
 `String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.2`.
+Verified behaviour of `vba-emulator 1.0.3`.
 
 ## Options
 
@@ -28,7 +28,7 @@ Verified behaviour of `vba-emulator 1.0.2`.
 | `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
 | `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.2` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.3` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not

@@ -11,6 +11,65 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.3] — 2026-12-23
+
+**Three more bugs from the same accounting project**, reported against
+1.0.2 with runnable repros. Two of them were *silent*, and one of those
+made a test suite report green while testing nothing.
+
+### Fixed — silent wrong behaviour
+
+| Report | Before | After |
+|---|---|---|
+| **B16** | a module variable written through a call that goes **via another module** lost the write (`pass=1`, measured `0`) — an aggregator calling a test group from another module reported `TOTAL: 0 PASS, 0 FAIL`, exit `0` | `pass=2` |
+| **B16** (root) | a bare `Sub` name on its own line, defined in **another module**, was read as a variable → **the call never happened**, no error | it is a call, as in Excel |
+
+The cause was measured, not guessed: a `TRACE` showed the module variable
+correctly defined in the global scope and **no** assignment at all. The
+parser collects `known_subs` from **one file**, so a cross-module bare call
+became `ExprStmt { Var("Inc") }` — reading a non-existent variable is
+`Empty` and does nothing. The decision moved to the interpreter, where the
+whole project is known; the parser stays module-local.
+
+### Fixed — a feature that could not be used at all
+
+| Report | Before | After |
+|---|---|---|
+| **B13** | `Property Get X` + `Property Let X` → `Ambiguous name detected` **and** lint L12. Every read/write property (the standard class design) failed to compile | one property with two accessors |
+
+The duplicate check compared only the **name**. It now compares the kind,
+in the interpreter (`ProcedureTable::add`) and in lint L12 (same file and
+across the files of a project). Module-level `Property Get` also gained a
+read path (`Total` → `Total::get`).
+
+### Fixed — CLI
+
+| Report | Before | After |
+|---|---|---|
+| **B14** | `--project <dir> <Procedure>` → `--project cannot be combined with file arguments`; only `Main` could run | runs that procedure |
+| **B14** | `--project` over a folder of `.vba` files → `no .bas/.cls files found` | accepts `.bas`, `.cls` **and** `.vba` |
+
+### Tests
+
+**606 tests, 0 failures** (was 601). Five new regression tests:
+`bug83_property_get_and_let_share_one_name`,
+`bug83_two_subs_with_the_same_name_are_still_an_error`,
+`bug84_module_state_survives_a_call_through_another_module`,
+`bug84_bare_sub_name_from_another_module_is_a_call`,
+`bug85_project_mode_accepts_a_procedure_name`.
+
+`cargo fmt --check` is clean.
+
+### Documentation
+
+- `docs/ai/limits.md` §5b — the four new entries.
+- `docs/ai/05-lint.md` — L12 compares the **kind**, so `Get`+`Let` is one
+  property, not a duplicate.
+- `docs/ai/_FIXED.md` — the v1.0.3 table, including the report number that
+  turned out to be wrong (`pass=1`; measured `0`).
+
+---
+
 ## [1.0.2] — 2026-12-23
 
 **12 bugs from a real accounting project, all silently wrong before.** The

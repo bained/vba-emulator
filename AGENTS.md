@@ -80,7 +80,7 @@ Full list: the `CRITICAL RULES` block at the top of
 
 ```bash
 cargo build --release
-cargo test -- --test-threads=1     # 601 tests
+cargo test -- --test-threads=1     # 606 tests
 cargo fmt --check
 cargo clippy --all-targets
 ```
