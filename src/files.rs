@@ -427,6 +427,35 @@ impl FileTable {
         Ok(String::from_utf8_lossy(&line).to_string())
     }
 
+    /// `Input$(n, [#]f)` — чете точно `n` **знака** (байта) от текущата позиция.
+    ///
+    /// Това е каноничният начин за изчитане на цял файл в един низ:
+    ///
+    /// ```vb
+    /// txt = Input$(LOF(f), f)
+    /// ```
+    ///
+    /// Важно (както в Excel):
+    /// * позицията е **след** прочетеното (следващото `Input$` продължава);
+    /// * прочетеното е `String` (не масив);
+    /// * ако файлът свърши по-рано → връща това, което има (без грешка);
+    /// * `n <= 0` → `""` (Excel не хвърля грешка за `Input$(0, f)`).
+    ///
+    /// Байтовете се декодират като UTF-8 с `from_utf8_lossy` — както останалите
+    /// низови операции в емулатора (`line_input` също ползва lossy декодиране).
+    pub fn input_chars(&mut self, n: i64, fnum: i64) -> VbaResult<String> {
+        let h = self.get_mut(fnum)?;
+        if n <= 0 {
+            return Ok(String::new());
+        }
+        let start = h.pos.min(h.data.len());
+        let take = (n as usize).min(h.data.len() - start);
+        let bytes = &h.data[start..start + take];
+        let s = String::from_utf8_lossy(bytes).to_string();
+        h.pos = start + take;
+        Ok(s)
+    }
+
     /// `EOF(n)`
     ///
     /// **Измерено в Excel (ProbeEof.bas, 2026-12-21):**

@@ -8,7 +8,7 @@ automatically from Rust on CI or locally.
 📖 **[Documentation](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Tutorial](https://bained.github.io/vba-emulator/tutorial.html)** ·
 🤖 **[AI docs](https://bained.github.io/vba-emulator/ai/)** ·
-📦 **[Download v1.0.1](https://github.com/bained/vba-emulator/releases/latest)**
+📦 **[Download v1.0.2](https://github.com/bained/vba-emulator/releases/latest)**
 
 > 🤖 **Using an AI to write VBA?** This repo ships **[132 Markdown files
 > written for AI assistants](docs/ai/)** — one page per function, every
@@ -59,13 +59,14 @@ recorded in the source next to the code.
 | **`With … End With`** | `.prop = value`, `.Method args`, `.Cells(1,1).Value = x`, `With <expression>` |
 | **`Type … End Type` (UDT)** | instances, nested UDTs, fixed-length strings |
 | **`Enum … End Enum`** | values as constants (`Color.Red`), constant expressions (`A = 1 + 2`) |
-| **Classes (`.cls`)** | `Property Get/Let/Set`, `Me`, `Class_Initialize`, `New` |
+| **Classes (`.cls`)** | `Property Get/Let/Set`, `Me`, `Class_Initialize`, `Set x = New MyClass`, `Dim x As New MyClass` (lazy), a class method calling **module** functions, several modules loaded as **one project** (`vba-emulator a.bas b.cls main.bas` or `--project dir/`) |
+| **`ByRef` (reference semantics)** | a parameter without a modifier writes back to the caller — plain variable, array element (`a(2)`), class field (`obj.Prop` via `Property Let`). `ByVal` and expressions stay copies |
 | **`Scripting.Dictionary`** | `.Add`, `.Item`, `.Exists`, `.Count`, `.Remove`, `.Keys`, `.Items`, **write by key** (`d(k) = v`, `Set d(k) = obj`, nested `d(k1)(k2) = v`) |
 | **`VBA.Collection`** | 1-based `.Item(index_or_key)`, `.Add item, key`, `.Remove`, `.Count` |
 | **Arrays** | 1D/2D, `ReDim [Preserve]`, `LBound`/`UBound` with dimension, `Split`, `Array`, `Keys`, `Items` |
 | **`On Error` / `Err`** | `GoTo <label>`, `Resume Next`, `GoTo 0`, `Err.Number`/`.Description`/`.Source`/`.Raise`, per-procedure handlers |
 | **`Date` type** | OLE serial (days from 1899-12-30). `Now`, `Date`, `Time`, `DateAdd`, `DateDiff`, `DateSerial`, `Weekday`, `Format` with date tokens (`yyyy-mm-dd`, `hh:nn:ss`, `dddd`, `AM/PM`), `Date + n` → `Date`, `Date - Date` → days |
-| **File I/O** | `Open For Input/Output/Append/Binary`, `Print #`, `Write #`, `Line Input #`, `Input #`, `Get #`, `Put #`, `Seek`, `EOF`, `LOF`, `Loc`, `FreeFile`, `Dir`, `FileLen`, `Kill`, `FileCopy`, `MkDir`, `RmDir` |
+| **File I/O** | `Open For Input/Output/Append/Binary`, `Print #`, `Write #`, `Line Input #`, `Input #`, `Input$`, `Get #`, `Put #`, `Seek`, `EOF`, `LOF`, `Loc`, `FreeFile`, `Dir`, `FileLen`, `Kill`, `FileCopy`, `MkDir`, `RmDir` |
 | **`Like`** | `*`, `?`, `#` (digit), `[abc]`, `[a-z]`, `[!abc]` — `Option Compare Binary`, case-sensitive |
 | **Literals** | hex `&HD8F0D8` (32-bit Long, `&HFFFFFFFF` = `-1`), type suffixes `100#` / `1.5#` / `5!` / `7@` |
 | **Strings (20+)** | `Len`, `Left`, `Right`, `Mid`, `Trim*`, `UCase`, `LCase`, `Chr`, `Asc`, `Replace`, `Split`, `Join`, `InStr`, `InStrRev`, `String`, `Space`, `StrReverse`, `StrComp` |
@@ -139,7 +140,7 @@ Debug.Print "[" & r.Value & "]"     ' prints [] — no error, no warning
 
 **Start at [`docs/ai/llms.txt`](docs/ai/llms.txt)** — a map of all 103
 builtin functions, 127 constants, the statements, the operators and the
-11 lint rules, one line each, with absolute URLs so the links work over
+12 lint rules, one line each, with absolute URLs so the links work over
 plain HTTP.
 
 | Page | What it answers |
@@ -186,7 +187,7 @@ The same page is online at
 Grab the ZIP from the [latest release](https://github.com/bained/vba-emulator/releases/latest):
 
 ```bash
-# 1. download vba-emulator-1.0.1-windows-x86_64.zip from the release page
+# 1. download vba-emulator-1.0.2-windows-x86_64.zip from the release page
 # 2. unzip it anywhere
 # 3. run it
 vba-emulator.exe --version
@@ -197,7 +198,7 @@ The ZIP contains the binary, this README, the HTML reference and every example,
 so it works offline and needs no installation. Verify the download first:
 
 ```bash
-sha256sum -c vba-emulator-1.0.1-windows-x86_64.zip.sha256
+sha256sum -c vba-emulator-1.0.2-windows-x86_64.zip.sha256
 ```
 
 Windows binaries are published for each release. Linux and macOS builds are
@@ -297,7 +298,7 @@ src/
 ├── builtins.rs     pure functions (Len, Mid, CStr, …)
 ├── objects.rs      COM object registry (Dictionary, Collection, RegExp)
 ├── files.rs        Open/Print #/Input # — sandboxed
-├── lint.rs         L1–L11 rules (each one is a real Excel error)
+├── lint.rs         L1–L12 rules (each one is a real Excel error)
 ├── error.rs        one error type for everything, with position
 ├── env.rs          scopes
 ├── date.rs         OLE date serial
@@ -386,7 +387,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md). Short version:
 
 ```bash
 cargo build --all-targets   # builds the test binaries too
-cargo test                  # 575 tests
+cargo test                  # 601 tests
 cargo fmt --check           # must be clean
 ```
 

@@ -3709,3 +3709,478 @@ End Sub
 "#);
     assert_eq!(out, vec!["unset=False", "after=True", "isobj=True"]);
 }
+
+// ==========================================================================
+// BUGS 74+ — found while running a real accounting project (T212 export).
+//
+// Source of every report: `Investicii/T212/docs/emulator-bugs/README.md`.
+// Each test is the minimal repro from that file, with the value **Excel**
+// gives in the assertion. If the emulator and Excel ever disagree, this
+// test must fail — that is its whole purpose.
+// ==========================================================================
+
+/// **B04** — `ByRef` on a `Variant` parameter did not reach the caller.
+///
+/// Excel: the argument is a reference; `b = n` changes the caller's variable.
+/// Emulator 1.0.1: silent `qty=0` — no error at all, which is the worst
+/// class of bug for an accounting report.
+#[test]
+fn bug74_byref_variant_reaches_the_caller() {
+    let out = run(r#"
+Sub Main()
+    Dim book As Variant
+    book = Empty
+    AddLot book, 10
+    Debug.Print "qty="; Qty(book)
+    Call AddLotFunc(book, 10)
+    Debug.Print "qty after Function form="; Qty(book)
+End Sub
+
+Private Sub AddLot(ByRef b As Variant, ByVal n As Double)
+    b = n
+End Sub
+
+Private Function AddLotFunc(ByRef b As Variant, ByVal n As Double) As Boolean
+    b = n
+    AddLotFunc = True
+End Function
+
+Private Function Qty(ByVal b As Variant) As Double
+    Qty = 0
+    If IsEmpty(b) Then Exit Function
+    Qty = b
+End Function
+"#);
+    assert_eq!(
+        out,
+        vec!["qty=10", "qty after Function form=10"],
+        "ByRef Variant must write back (Excel semantics)"
+    );
+}
+
+/// `ByVal` must **not** write back — the counterpart of bug74.
+#[test]
+fn bug74_byval_does_not_write_back() {
+    let out = run(r#"
+Sub Main()
+    Dim n As Long
+    n = 1
+    Bump n
+    Debug.Print "after ByVal="; n
+End Sub
+
+Private Sub Bump(ByVal x As Long)
+    x = x + 100
+End Sub
+"#);
+    assert_eq!(out, vec!["after ByVal=1"]);
+}
+
+/// `ByRef` on an **array element** writes back (`AddOne a(2)`) — a separate
+/// path from the variable slot.
+#[test]
+fn bug74_byref_array_element_writes_back() {
+    let out = run(r#"
+Sub Main()
+    Dim a(1 To 3) As Long
+    a(2) = 10
+    AddOne a(2)
+    Debug.Print "a(2)="; a(2)
+End Sub
+
+Private Sub AddOne(ByRef x As Long)
+    x = x + 1
+End Sub
+"#);
+    assert_eq!(out, vec!["a(2)=11"]);
+}
+
+/// `ByRef` on a **class field** (`AddOne c.Total`) writes back through the
+/// `Property Let` when the class defines one.
+#[test]
+fn bug74_byref_class_field_writes_back() {
+    let mut i = Interp::new();
+    i.load(
+        r#"VERSION 1.0 CLASS
+Attribute VB_Name = "Counter"
+Private mTotal As Long
+Public Property Get Total() As Long
+    Total = mTotal
+End Property
+Public Property Let Total(ByVal v As Long)
+    mTotal = v
+End Property
+"#,
+    )
+    .expect("load class");
+    i.load(
+        r#"Sub Main()
+    Dim c As Object
+    Set c = New Counter
+    AddOne c.Total
+    Debug.Print "total="; c.Total
+End Sub
+
+Private Sub AddOne(ByRef x As Long)
+    x = x + 1
+End Sub
+"#,
+    )
+    .expect("load driver");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["total=1"]);
+}
+
+/// **B01** — `ReDim` on a `ByRef` parameter is lost: the array "disappears".
+///
+/// Excel: `ReDim v(5)` inside a `Sub` resizes the caller's Variant.
+/// Emulator 1.0.1: `IsArray(one)` was `False` — the whole FIFO book was empty.
+#[test]
+fn bug75_redim_in_sub_reaches_the_caller() {
+    let out = run(r#"
+Sub Main()
+    Dim one As Variant
+    Fill1D one
+    Debug.Print "IsArray="; IsArray(one)
+    If IsArray(one) Then Debug.Print "ub="; UBound(one)
+    Debug.Print "v0="; one(0)
+End Sub
+
+Private Sub Fill1D(ByRef v As Variant)
+    ReDim v(5)
+    v(0) = "a"
+End Sub
+"#);
+    assert_eq!(out, vec!["IsArray=True", "ub=5", "v0=a"]);
+}
+
+/// **B01** (2D) — `ReDim t(3, 1)` inside a `Sub`, read in `Main` = 4x2.
+#[test]
+fn bug75_redim_2d_in_sub_reaches_the_caller() {
+    let out = run(r#"
+Sub Main()
+    Dim b As Variant
+    Fill2D b
+    Debug.Print "IsArray="; IsArray(b)
+    Debug.Print "UBound1="; UBound(b, 1)
+    Debug.Print "b(0,1)="; b(0, 1)
+End Sub
+
+Private Sub Fill2D(ByRef t As Variant)
+    ReDim t(3, 1)
+    t(0, 0) = 1
+    t(0, 1) = 1.17
+End Sub
+"#);
+    assert_eq!(out, vec!["IsArray=True", "UBound1=3", "b(0,1)=1.17"]);
+}
+
+/// **B01** (bare call) — `Fill rates` (no parentheses) was misparsed as
+/// `Fill` + a procedure named `rates` → `unknown procedure: rates`.
+#[test]
+fn bug75_bare_call_with_variant_argument() {
+    let out = run(r#"
+Sub Main()
+    Dim rates As Variant
+    Fill rates
+    Debug.Print "rates(0,1)="; rates(0, 1)
+End Sub
+
+Private Sub Fill(ByRef r As Variant)
+    ReDim r(3, 1)
+    r(0, 0) = 1
+    r(0, 1) = 1.17
+End Sub
+"#);
+    assert_eq!(out, vec!["rates(0,1)=1.17"]);
+}
+
+/// **B02** — `Set x = New <Class>` works for a user class, not only for
+/// `Collection`/`Dictionary`.
+#[test]
+fn bug76_set_new_user_class() {
+    let mut i = Interp::new();
+    i.load(
+        r#"VERSION 1.0 CLASS
+Attribute VB_Name = "CostBook"
+Private mQty As Double
+Public Sub Lot(ByVal qty As Double)
+    mQty = mQty + qty
+End Sub
+Public Function Qty() As Double
+    Qty = mQty
+End Function
+"#,
+    )
+    .expect("load class");
+    i.load(
+        r#"Sub Main()
+    Dim b As Object
+    Set b = New CostBook
+    b.Lot 10
+    Debug.Print "qty="; b.Qty
+    Debug.Print "type="; TypeName(b)
+End Sub
+"#,
+    )
+    .expect("load driver");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["qty=10", "type=CostBook"]);
+}
+
+/// **B03** — `Dim x As New <Class>` is a **lazy** declaration: the object is
+/// created on first use, and `x.Method` works.
+#[test]
+fn bug77_dim_as_new_is_lazy_and_usable() {
+    let mut i = Interp::new();
+    i.load(
+        r#"VERSION 1.0 CLASS
+Attribute VB_Name = "CostBook"
+Private mQty As Double
+Public Sub Lot(ByVal qty As Double)
+    mQty = mQty + qty
+End Sub
+Public Function Qty() As Double
+    Qty = mQty
+End Function
+"#,
+    )
+    .expect("load class");
+    i.load(
+        r#"Sub Main()
+    Dim c As New CostBook
+    c.Lot 5
+    Debug.Print "qty="; c.Qty
+End Sub
+"#,
+    )
+    .expect("load driver");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["qty=5"]);
+}
+
+/// **B03** (second half) — a class method may call a **module-level function**.
+/// In Excel the project is one unit; before this fix the class could only see
+/// its own methods, so business logic and helpers had to live separately.
+#[test]
+fn bug77_class_method_calls_module_function() {
+    let mut i = Interp::new();
+    i.load(
+        r#"Attribute VB_Name = "modFx"
+Public Function Fx_RateOn(ByVal ccy As String) As Double
+    If ccy = "EUR" Then
+        Fx_RateOn = 2
+    Else
+        Fx_RateOn = 1
+    End If
+End Function
+"#,
+    )
+    .expect("load module");
+    i.load(
+        r#"VERSION 1.0 CLASS
+Attribute VB_Name = "CostBook"
+Private mCost As Double
+Public Sub Lot(ByVal cost As Double)
+    mCost = mCost + cost * Fx_RateOn("EUR")
+End Sub
+Public Function TotalCost() As Double
+    TotalCost = mCost
+End Function
+"#,
+    )
+    .expect("load class");
+    i.load(
+        r#"Sub Main()
+    Dim b As Object
+    Set b = New CostBook
+    b.Lot 100
+    Debug.Print "cost="; b.TotalCost
+End Sub
+"#,
+    )
+    .expect("load driver");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["cost=200"]);
+}
+
+/// **B05** — `Input$(n, #f)` exists (canonical read of a whole CSV).
+#[test]
+fn bug78_input_dollar_reads_the_whole_file() {
+    let dir = std::env::temp_dir().join("vba_emu_bug78");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut i = Interp::with_sandbox(&dir);
+    i.load(
+        r#"Sub Main()
+    Dim f As Integer
+    Dim txt As String
+    f = FreeFile
+    Open "bug78.txt" For Output As #f
+    Print #f, "a,b,c"
+    Close #f
+    f = FreeFile
+    Open "bug78.txt" For Input As #f
+    txt = Input$(LOF(f), f)
+    Close #f
+    Debug.Print "len="; Len(txt)
+    Debug.Print "head="; Left$(txt, 3)
+End Sub
+"#,
+    )
+    .expect("load");
+    i.call("Main", &[]).expect("call");
+    // `Print #f, "a,b,c"` writes `a,b,c\r\n` = 7 bytes — measured in Excel.
+    assert_eq!(i.output.borrow().lines, vec!["len=7", "head=a,b"]);
+}
+
+/// `Input$(0, #f)` is `""`, not an error (Excel does not raise here).
+#[test]
+fn bug78_input_dollar_zero_is_empty_string() {
+    let dir = std::env::temp_dir().join("vba_emu_bug78b");
+    let _ = std::fs::create_dir_all(&dir);
+    let mut i = Interp::with_sandbox(&dir);
+    i.load(
+        r#"Sub Main()
+    Dim f As Integer
+    f = FreeFile
+    Open "b78.txt" For Output As #f
+    Print #f, "abc"
+    Close #f
+    f = FreeFile
+    Open "b78.txt" For Input As #f
+    Debug.Print "empty=["; Input$(0, f); "]"
+    Close #f
+End Sub
+"#,
+    )
+    .expect("load");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["empty=[]"]);
+}
+
+/// **B06** — duplicate procedure names are a **compile error**
+/// (`Ambiguous name detected`), not "the last one wins".
+#[test]
+fn bug79_duplicate_procedure_is_an_error() {
+    let mut i = Interp::new();
+    let err = i
+        .load(
+            r#"Sub Main()
+End Sub
+Public Function Total() As String
+    Total = "first"
+End Function
+Public Function Total() As String
+    Total = "second"
+End Function
+"#,
+        )
+        .expect_err("duplicate procedure must be refused");
+    assert!(
+        err.to_string().contains("Ambiguous name detected"),
+        "error must name the Excel message, got: {}",
+        err
+    );
+}
+
+/// **B07** — `Debug.Print` lines survive a later runtime error.
+///
+/// The CLI prints `interp.output` unconditionally (`src/main.rs`); this test
+/// asserts the **interpreter** keeps them.
+#[test]
+fn bug80_debug_print_survives_a_later_error() {
+    let mut i = Interp::new();
+    i.load(
+        r#"Sub Main()
+    Debug.Print "line 1"
+    Debug.Print "line 2"
+    Dim z As Double
+    Dim one As Double
+    one = 1
+    z = one / z
+    Debug.Print "never"
+End Sub
+"#,
+    )
+    .expect("load");
+    let err = i.call("Main", &[]).expect_err("division by zero");
+    assert!(err.to_string().contains("division"), "got: {}", err);
+    assert_eq!(
+        i.output.borrow().lines,
+        vec!["line 1", "line 2"],
+        "output printed before the error must be kept"
+    );
+}
+
+/// **B10** — `load_project` splits a concatenated project by `Attribute VB_Name`
+/// and keeps a `VERSION 1.0 CLASS` module **a class**.
+#[test]
+fn bug81_project_of_several_modules() {
+    let mut i = Interp::new();
+    let project = r#"Attribute VB_Name = "modFx"
+Public Function Rate() As Double
+    Rate = 2
+End Function
+VERSION 1.0 CLASS
+BEGIN
+  MultiUse = -1  'True
+END
+Attribute VB_Name = "CostBook"
+Private mQty As Double
+Public Sub Lot(ByVal qty As Double)
+    mQty = mQty + qty * Rate()
+End Sub
+Public Function Total() As Double
+    Total = mQty
+End Function
+Attribute VB_Name = "main"
+Sub Main()
+    Dim b As Object
+    Set b = New CostBook
+    b.Lot 10
+    Debug.Print "total="; b.Total
+End Sub
+"#;
+    i.load_project(project).expect("load project");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["total=20"]);
+}
+
+/// A single module without `Attribute VB_Name` still loads as one module
+/// (`load_project` must not break plain test files).
+#[test]
+fn bug81_single_module_without_attribute() {
+    let mut i = Interp::new();
+    i.load_project("Sub Main()\n    Debug.Print \"ok\"\nEnd Sub\n")
+        .expect("load");
+    i.call("Main", &[]).expect("call");
+    assert_eq!(i.output.borrow().lines, vec!["ok"]);
+}
+
+/// `split_modules`: the two boundaries are `VERSION 1.0 CLASS` and
+/// `Attribute VB_Name`, and the class `VB_Name` belongs to the class segment.
+#[test]
+fn bug81_split_modules_boundaries() {
+    let src = "Attribute VB_Name = \"A\"\nSub P()\nEnd Sub\nVERSION 1.0 CLASS\nBEGIN\nEND\nAttribute VB_Name = \"C\"\nSub Q()\nEnd Sub\nAttribute VB_Name = \"B\"\nSub R()\nEnd Sub\n";
+    let segs = vba_emulator::interp::split_modules(src);
+    assert_eq!(segs.len(), 3, "got: {:#?}", segs);
+    assert!(segs[0].contains("Sub P"));
+    assert!(segs[1].starts_with("VERSION"), "got: {:?}", segs[1]);
+    assert!(segs[1].contains("\"C\""));
+    assert!(segs[2].contains("Sub R"));
+}
+
+/// `Dim q!` — the lexer has no `!` token, so the suffix is **lost**. This is
+/// a known gap (documented in `HANDOVER.md`), asserted so it cannot regress
+/// silently into something worse.
+#[test]
+fn bug82_dim_bang_suffix_is_a_known_gap() {
+    let out = run(r#"
+Sub Main()
+    Dim q!
+    q = 1.5
+    Debug.Print TypeName(q)
+End Sub
+"#);
+    assert_eq!(out, vec!["Double"], "known gap: `!` suffix is not Single");
+}

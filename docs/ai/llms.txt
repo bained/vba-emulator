@@ -1,9 +1,9 @@
-# vba-emulator 1.0.1
+# vba-emulator 1.0.2
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 575 tests, 103 built-in functions, 127 constants,
-> 11 lint rules. MIT licensed.
+> without opening Excel. 601 tests, 103 built-in functions, 127 constants,
+> 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
 content. Fetch only the files you need.
@@ -51,6 +51,20 @@ against the emulator and against real Excel.
   they raise `Err 6`, exactly like Excel. (Added in 1.0.1.)
 - `CBool("False")` is `False`; `CBool("abc")` raises `Err 13`.
 - `Sqr(-1)` and `Log(0)` raise `Err 5`.
+- **`ByRef` is real** (since 1.0.2): a parameter without a modifier is a
+  reference, so `Sub AddOne(x As Long): x = x + 1` changes the caller's
+  variable. The write goes back to a plain variable, an array element
+  (`a(2)`) and a class field (`obj.Prop`, through `Property Let`).
+  `ByVal` and expressions (`AddOne n + 1`) stay copies — as in Excel.
+- **Classes work** (since 1.0.2): `Set x = New MyClass` and
+  `Dim x As New MyClass` (lazy — created on first use). A class method may
+  call functions from standard modules: one project, one namespace.
+- **One project, several modules** (since 1.0.2):
+  `vba-emulator modFx.bas CostBook.cls main.bas` or `--project src/`.
+- **Duplicate procedure names are a compile error** (since 1.0.2):
+  `Ambiguous name detected`, exactly as Excel. `--lint` reports `L12`.
+- **`Input$(n, #f)`** reads n characters from an open file; with `LOF(f)`
+  it is the way to read a whole CSV into one string.
 - There is NO `Application.*`, `Range`, `Worksheet`, `Workbook`,
   `UserForm`, or Excel object model. See limits.md.
 
@@ -69,14 +83,14 @@ vba-emulator --lint hello.vba     # check only, no execution
 - [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
 - [Sandbox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `%TEMP%\vba_sandbox` by default; `--sandbox off`, `Err 52` escape
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `--allow-shell` is **off** by default; `Shell` vs `ShellWait`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L11, the errors Excel would give
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L12, the errors Excel would give
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Collection, Dictionary, class modules
 - [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
 - [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
-- [Fidelity fixes in 1.0.1](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — 7 behaviours aligned with Excel
+- [Fidelity fixes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — every behaviour realigned with Excel, with the measurement
 - [Sandbox modes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `--sandbox off`, file access
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `Shell`, `ShellWait`, `--allow-shell`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L11
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L12
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Dictionary, Collection, class modules
 
 ### Syntax
@@ -130,7 +144,7 @@ Misc (7): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs
 | Know which flag to pass | `02-cli.md` |
 | Read/write a real file on disk | `03-sandbox.md` |
 | Run an external program | `04-shell.md` — needs `--allow-shell` |
-| Fix a lint error | `05-lint.md` — L1–L11 |
+| Fix a lint error | `05-lint.md` — L1–L12 |
 | Use a Collection / Dictionary / class | `06-objects.md` |
 | Read a folder / check a file exists | `builtins/files/_all.md` |
 | "Why is `FileLen` 0 / `GetAttr` 32?" | `builtins/files/filelen.md`, `getattr.md` |

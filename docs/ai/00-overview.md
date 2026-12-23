@@ -46,7 +46,7 @@ this tool tests.
 |---|---|
 | Built-in functions | 81 pure + 19 stateful (file/env/process/UI) |
 | Constants | 110 (`vb*`, `xl*`) with exact Excel values |
-| Lint rules | 11 (L1-L11), each mirroring an Excel compile error |
+| Lint rules | 12 (L1-L12), each mirroring an Excel compile error |
 | Tests | 417 |
 | Dependencies | **zero** — no crates at all |
 | Binary size | ~590 KB (Windows release) |

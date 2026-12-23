@@ -150,7 +150,7 @@ against an infinite loop hanging a test run.
 | `name args` | bare call, **no parentheses** |
 | `Exit Sub` / `Exit Function` | |
 
-Parameter modifiers: `ByVal`, `ByRef` (default), `Optional x = default`,
+Parameter modifiers: `ByVal`, `ByRef` (the default), `Optional x = default`,
 `ParamArray a()`, `Public`, `Private`, `Static`.
 
 ```vba
@@ -169,9 +169,30 @@ Sub Main()
 End Sub
 ```
 
-⚠️ **`ByRef` for the whole variable does not work** — `arr = tmpArr`
-inside a procedure does not reach the caller. Mutating an element
-(`arr(2) = 99`) does. See `HANDOVER.md`.
+✅ **`ByRef` has real reference semantics** (since v1.0.2) — every write
+reaches the caller, exactly as in Excel:
+
+```vba
+Sub Fill(ByRef v As Variant)
+    ReDim v(5)          ' the caller's array is resized
+    v(0) = "a"
+End Sub
+
+Sub AddOne(ByRef n As Long)
+    n = n + 1           ' the caller sees n + 1
+End Sub
+```
+
+| Argument form | Reach back to the caller |
+|---|---|
+| `AddLot book, 10` (variable) | ✅ |
+| `AddOne a(2)` (array element) | ✅ |
+| `AddOne c.Total` (class field) | ✅ through `Property Let` if one exists |
+| `ByVal x` | ❌ (a copy — as intended) |
+| `AddOne n + 1` (expression) | ❌ (nothing to write back to) |
+
+⚠️ **`Dim x As New Cls` is lazy** — the object is created on the first use
+of `x`, not on the `Dim` line (Excel does the same).
 
 ## Output
 

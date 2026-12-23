@@ -8,6 +8,64 @@ The goal of this project is to **mirror Excel**, not to be a more
 forgiving language. Every bug below was a case where the emulator
 disagreed with Excel.
 
+## v1.0.2 — found by a real accounting project
+
+Reported against `1.0.1` with runnable repros by a user building an Excel
+tax tool (`Investicii/T212`, ~1500 lines of VBA + 97 tests). Numbers in
+the left column are the report IDs; the test names are in
+`tests/doc_bugs.rs` (`bug74_*` … `bug82_*`).
+
+| ID | Bug | Before | After | Test |
+|---|---|---|---|---|
+| **B04** | `ByRef` Variant parameter | `qty=0`, **no error** | `qty=10` | `bug74_byref_variant_reaches_the_caller` |
+| **B04** | `ByRef` array element | unchanged | `a(2)=11` | `bug74_byref_array_element_writes_back` |
+| **B04** | `ByRef` class field | unchanged | `total=1` via `Property Let` | `bug74_byref_class_field_writes_back` |
+| **B01** | `ReDim` on a `ByRef` parameter | `IsArray=False` (array vanished) | `True`, `ub=5` | `bug75_redim_in_sub_reaches_the_caller` |
+| **B01** | `ReDim` 2D inside a `Sub` | `Err 13` on `UBound` | `UBound1=3`, `b(0,1)=1.17` | `bug75_redim_2d_in_sub_reaches_the_caller` |
+| **B01** | bare call `Fill rates` | `unknown procedure: rates` | `rates(0,1)=1.17` | `bug75_bare_call_with_variant_argument` |
+| **B02** | `Set x = New MyClass` | `unsupported type` | `qty=10`, `TypeName=CostBook` | `bug76_set_new_user_class` |
+| **B03** | `Dim x As New MyClass` | `member_call on a non-object` | `qty=5` (lazy) | `bug77_dim_as_new_is_lazy_and_usable` |
+| **B03** | class method calls a module function | `member_call on a non-object` | `cost=200` | `bug77_class_method_calls_module_function` |
+| **B05** | `Input$(n, #f)` | `unknown procedure: Input$` | `len=7`, `head=a,b` | `bug78_input_dollar_reads_the_whole_file` |
+| **B06** | duplicate procedure names | last one wins, `exit 0` | `Ambiguous name detected` | `bug79_duplicate_procedure_is_an_error` |
+| **B07** | `Debug.Print` before an error | lines lost by the CLI | `line 1`, `line 2` kept | `bug80_debug_print_survives_a_later_error` |
+| **B10** | several `.bas`/`.cls` files | one file only, manual concat | `load_project` / `--project` | `bug81_project_of_several_modules` |
+| **B09** | CLI procedure arguments | `too many arguments` | `a=hello b=world` | (CLI only) |
+| **B08** | lint blind to the above | `OK: no issues found` | `ERROR L12` for duplicates | `bug79_*`, `05-lint.md` |
+
+### What was actually wrong (measured, not guessed)
+
+**B04/B01 — the root.** `Env` stored `VbaValue` by value, so a `Sub`
+received a copy of its argument and every write vanished. `ReDim`
+allocated a **new** `Rc` and stored it in the local copy. Fix: `Env`
+scopes now hold `Slot = Rc<RefCell<VbaValue>>`; `assign` writes into the
+**slot**, and a `ByRef` parameter receives the caller's slot
+(`env.define_slot`). `ByVal` and expressions still get a copy.
+
+Two traps found by the tests, both in this feature:
+
+1. `a(2)` arrives as `Expr::Call { name: "a" }`, **not** `Expr::Index`
+   (measured with an AST dump) — both had to be handled.
+2. Reading the parameter's value **after** `pop_scope()` returned
+   `Empty` → `0`, so `commit` wrote `0` over the caller's `10`. The read
+   must happen before the scope is popped.
+
+**B03 — `Dim x As New`.** The parser checked `As` → `Ident` first, so
+`New` (a keyword) swallowed the type name and `type_name` stayed `None`.
+Fix: check `Keyword::New` first, store it as `Decl::as_new`, and create
+the instance lazily on first read (`Interp::autonew`).
+
+**B10 — one project.** `split_modules` separates a concatenated project
+at `VERSION 1.0 CLASS` (class module) and `Attribute VB_Name` (standard
+module); the class's own `VB_Name` belongs to the class segment. A file
+without either stays one module, so existing single-file tests are
+unaffected.
+
+**B01 — bare call.** `Fill rates` parsed as `CallStmt { Fill, [Var(rates)] }`
+and the interpreter resolved `rates` as a procedure name. Fixed by
+dispatching user procedures through `call_with_ast`, which reads the
+argument expressions (and so can pass them by reference).
+
 | # | Bug | Status |
 |---|---|---|
 | 1 | `Hex()` / `Oct()` missing | **FIXED** — `bi_hex`, `bi_oct` |

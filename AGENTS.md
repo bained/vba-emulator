@@ -38,7 +38,7 @@ rules, one line each.
 | Every flag and exit code | [`docs/ai/02-cli.md`](docs/ai/02-cli.md) |
 | File access and the sandbox | [`docs/ai/03-sandbox.md`](docs/ai/03-sandbox.md) |
 | `Shell` / `ShellWait` | [`docs/ai/04-shell.md`](docs/ai/04-shell.md) |
-| The 11 lint rules | [`docs/ai/05-lint.md`](docs/ai/05-lint.md) |
+| The 12 lint rules | [`docs/ai/05-lint.md`](docs/ai/05-lint.md) |
 | Collection, Dictionary, classes | [`docs/ai/06-objects.md`](docs/ai/06-objects.md) |
 | One function, in detail | `docs/ai/builtins/<group>/<name>.md` |
 | A whole group at once | `docs/ai/builtins/<group>/_all.md` |
@@ -80,7 +80,7 @@ Full list: the `CRITICAL RULES` block at the top of
 
 ```bash
 cargo build --release
-cargo test -- --test-threads=1     # 575 tests
+cargo test -- --test-threads=1     # 601 tests
 cargo fmt --check
 cargo clippy --all-targets
 ```

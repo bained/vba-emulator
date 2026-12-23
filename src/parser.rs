@@ -575,6 +575,7 @@ impl Parser {
                 params: vec![],
                 has_param_array: false,
                 param_defaults: vec![],
+                param_byref: vec![],
                 kind: ProcedureKind::Sub,
                 is_public,
                 body: vec![Stmt::Dim { decls }],
@@ -609,6 +610,8 @@ impl Parser {
         // Параметри
         let mut params = Vec::new();
         let mut param_defaults: Vec<Option<Expr>> = Vec::new();
+        // `true` = ByRef за съответния параметър (виж `ProcedureDef::param_byref`).
+        let mut param_byref: Vec<bool> = Vec::new();
         // `ParamArray` е флаг на процедурата, а не на параметъра: VBA събира
         // всички останали аргументи в един масив и го подава на последния
         // параметър. Затова тук само запомняме, че го има.
@@ -626,11 +629,19 @@ impl Parser {
                     // Реален случай (реален проект):
                     //   Optional ByVal windowStartMinutes As Long = 0
                     //   Optional ByRef data As Variant
+                    //
+                    // `ByRef` е и подразбиращото се (без модификатор).
+                    let mut byref = true;
                     loop {
-                        if self.maybe_keyword(Keyword::Optional)
-                            || self.maybe_keyword(Keyword::ByVal)
-                            || self.maybe_keyword(Keyword::ByRef)
-                        {
+                        if self.maybe_keyword(Keyword::ByVal) {
+                            byref = false;
+                            continue;
+                        }
+                        if self.maybe_keyword(Keyword::ByRef) {
+                            byref = true;
+                            continue;
+                        }
+                        if self.maybe_keyword(Keyword::Optional) {
                             continue;
                         }
                         if self.maybe_keyword(Keyword::ParamArray) {
@@ -641,6 +652,8 @@ impl Parser {
                     }
                     let pname = self.expect_ident()?;
                     params.push(pname);
+                    param_byref.push(byref);
+
                     // `ByRef arr() As Long` — масив като параметър.
                     if self.maybe_op(Op::LParen) {
                         self.expect_op(Op::RParen)?;
@@ -715,6 +728,7 @@ impl Parser {
             params,
             has_param_array,
             param_defaults,
+            param_byref,
             kind,
             is_public,
             body,
@@ -807,6 +821,7 @@ impl Parser {
                 bounds,
                 dynamic,
                 init: None,
+                as_new: false,
             });
             self.skip_to_newline();
         }
@@ -966,6 +981,10 @@ impl Parser {
                 bounds,
                 dynamic,
                 init: None,
+                // Module-level `Private m As New Cls` — поддържаме синтаксиса;
+                // lazy-инициализацията е само за процедурни `Dim` (виж
+                // `Stmt::Dim` + `Interp::autonew`).
+                as_new: false,
             });
             if !self.maybe_op(Op::Comma) {
                 break;
@@ -1123,17 +1142,19 @@ impl Parser {
                 }
             }
             let mut type_name = None;
+            // `Dim x As New <Клас>` — **ПЪРВО** `New`, иначе `New` е ключова
+            // дума и `type_name` остава `None` (значи `Dim c As New CostBook`
+            // се третираше като Variant и `c.Lot` гърмеше). VBA създава
+            // инстанцията **при първото ползване** (lazy), затова
+            // `Decl::as_new` е флаг, а не `init: New...`.
+            let mut as_new = false;
             if self.maybe_keyword(Keyword::As) {
+                if self.maybe_keyword(Keyword::New) {
+                    as_new = true;
+                }
                 if let Token::Ident(t) = self.peek().clone() {
                     type_name = Some(t);
                     self.pos += 1;
-                }
-                // `As New Foo`
-                if self.is_kw(Keyword::New) {
-                    self.bump();
-                    if let Token::Ident(_) = self.peek() {
-                        self.pos += 1;
-                    }
                 }
             }
             decls.push(Decl {
@@ -1142,6 +1163,7 @@ impl Parser {
                 bounds,
                 dynamic,
                 init: None,
+                as_new,
             });
             if !self.maybe_op(Op::Comma) {
                 break;
@@ -1431,6 +1453,8 @@ impl Parser {
                 bounds,
                 dynamic,
                 init,
+                // `Static x As ...` / `Const` — `As New` не се поддържа тук.
+                as_new: false,
             });
             if !self.maybe_op(Op::Comma) {
                 break;
@@ -2981,6 +3005,29 @@ impl Parser {
             Token::Keyword(kw) if is_contextual_keyword(kw) => {
                 self.bump();
                 self.expr_after_name(keyword_as_name(kw).to_string())
+            }
+            // `Input$(n, #f)` / `Input(n, #f)` — `Input` е **ключова дума**
+            // (заради `Input #n, …`), но като израз с `(` е функция и се
+            // ползва в реален код: `txt = Input$(LOF(f), f)`.
+            //
+            // ⚠️ `Input` **без** `(` остава statement (не израз) — иначе
+            // `Input #f, x` се обърква.
+            Token::Keyword(Keyword::Input) => {
+                let save = self.pos;
+                self.bump(); // Input
+                let mut name = String::from("Input");
+                if self.is_op(Op::Dollar) {
+                    self.bump();
+                    name.push('$');
+                }
+                if !self.is_op(Op::LParen) {
+                    self.pos = save;
+                    return Err(VbaError::parse_at(
+                        self.pos,
+                        "Input without `(` is a statement, not an expression",
+                    ));
+                }
+                self.expr_after_name(name)
             }
             t => Err(VbaError::parse_at(
                 self.pos,

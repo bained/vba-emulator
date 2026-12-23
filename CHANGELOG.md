@@ -11,6 +11,115 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.2] — 2026-12-23
+
+**12 bugs from a real accounting project, all silently wrong before.** The
+reports came with runnable repros: an Excel tax tool for the Bulgarian
+Revenue Agency (~1500 lines of VBA, 97 tests) written against the
+emulator. Four of the twelve produced a **wrong number with no error** —
+the worst kind, because a report looks fine and is not.
+
+The headline fix is `ByRef`: parameters now have **real reference
+semantics**, which closes three of the reports at once (B01, B04, and the
+"array disappears" class).
+
+### Fixed — `ByRef` (B01, B04)
+
+Before, `Env` stored values by copy, so every write inside a `Sub`
+vanished. `ReDim` allocated a new array in the local copy, so the caller
+kept the old (empty) one.
+
+| Report | Before | After |
+|---|---|---|
+| B04 | `AddLot book, 10` left `Qty(book)` = `0` — **no error** | `10` |
+| B04 | `AddOne a(2)` left the element unchanged | `a(2)=11` |
+| B04 | `AddOne c.Total` left the class field unchanged | calls `Property Let` |
+| B01 | `ReDim v(5)` in a `Sub` → `IsArray(one)` = `False` | `True`, `UBound` = `5` |
+| B01 | 2D `ReDim` in a `Sub` → `Err 13` on `UBound` | `UBound(b,1)` = `3` |
+| B01 | bare call `Fill rates` → `unknown procedure: rates` | `rates(0,1)=1.17` |
+
+`ByVal` parameters and expressions (`AddOne n + 1`) still get a copy —
+exactly as in Excel.
+
+### Fixed — classes (B02, B03)
+
+| Report | Before | After |
+|---|---|---|
+| B02 | `Set b = New CostBook` → `unsupported type (expected Collection/Dictionary)` | creates the instance |
+| B03 | `Dim b As New CostBook` → `member_call on a non-object` | lazy instance on first use |
+| B03 | a class method calling a **module** function → `member_call on a non-object` | works (one project, like Excel) |
+
+`Dim x As New Cls` is now **lazy**: the object is created on the first
+use of `x`, not on the `Dim` line — as in Excel.
+
+### Fixed — diagnostics (B06, B07, B08)
+
+| Report | Before | After |
+|---|---|---|
+| B06 | duplicate procedure names: the last one won **silently**, exit `0` | `Ambiguous name detected` (a compile error, as in Excel) |
+| B07 | `Debug.Print` lines before a runtime error were lost by the CLI | printed before the error |
+| B08 | `--lint` reported `OK` for duplicates | `ERROR L12` |
+
+B06 cost real time in the reporting project: two modules each had
+`Public Function RunAll()`; after concatenation the CSV tests never ran
+and the report said `27 PASS`, exit `0`.
+
+### Added
+
+- **`Input$(n, #f)`** / `Input(n, #f)` (B05) — the canonical way to read a
+  whole CSV. `txt = Input$(LOF(f), f)`. Previously `unknown procedure: Input$`.
+- **Several modules per project** (B10):
+  ```bash
+  vba-emulator src/modFx.bas src/CostBook.cls src/main.bas
+  vba-emulator --project src/                     # every .bas/.cls in src/
+  ```
+  A `VERSION 1.0 CLASS` file becomes a class module, `Attribute VB_Name`
+  starts the next module, and a file with neither stays a single module —
+  so existing single-file tests are unaffected.
+- **Procedure arguments on the CLI** (B09):
+  ```bash
+  vba-emulator tests.bas RunGroup csv 2024        # a=csv b=2024
+  ```
+  Removes `too many arguments` and the need for one entry point per test
+  group.
+- **`--lint` accepts several files**, with `== <file> ==` headers. Duplicate
+  procedure names are reported **only** between the files of one project,
+  so two independent `.vba` files that each define `Sub Main` are not
+  falsely flagged.
+- **Lint rule L12** — duplicate procedure names (`Ambiguous name detected`).
+
+### Internal
+
+- `Env` scopes now hold `Slot = Rc<RefCell<VbaValue>>` instead of
+  `VbaValue`. `assign` writes into the **slot**, which is what makes
+  `ByRef`, `ReDim` and whole-variable assignment reach the caller. This
+  reuses the mechanism already used for arrays — no new memory model.
+- `ProcedureDef::param_byref` records `ByRef`/`ByVal` per parameter
+  (default `ByRef`).
+- `Decl::as_new` records `Dim x As New`.
+- `ProcedureTable::duplicates` records repeated names instead of silently
+  overwriting.
+- `Interp::load_project` + `interp::split_modules` for multi-module input.
+
+### Tests
+
+**601 tests, 0 failures** (was 583). 18 new regression tests named
+`bug74_*` … `bug82_*` in `tests/doc_bugs.rs` — each is the minimal repro
+from the report with the value **Excel** gives.
+
+### Documentation
+
+- `docs/ai/limits.md` — new **§5b "No longer limits"**: what used to be
+  broken and now works, so an AI does not avoid working features.
+- `docs/ai/02-cli.md` — multi-module and CLI-argument forms.
+- `docs/ai/05-lint.md` — L12 and multi-file lint.
+- `docs/ai/_FIXED.md` — the v1.0.2 table with the measured evidence.
+- `docs/ai/syntax/statements/_all.md`, `docs/ai/examples/array-sort.md` —
+  the old "`ByRef` does not work" claim is replaced with the real table of
+  what reaches the caller.
+
+---
+
 ## [1.0.1] — 2026-12-23
 
 **26 behavioural bugs fixed.** The headline is that several of them made

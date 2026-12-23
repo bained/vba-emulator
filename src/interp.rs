@@ -42,6 +42,31 @@ pub struct ClassDef {
     pub proc_names: Vec<String>,
 }
 
+/// Цел на `ByRef` аргумент: къде живее стойността след извикването.
+///
+/// VBA подава по референция само **променливи** (вкл. поле на обект и
+/// елемент на масив), не изрази с резултат. Затова `Expr` се класифицира
+/// преди извикването (`Interp::ref_target`) и после стойността се записва
+/// обратно в `commit`.
+#[derive(Debug, Clone)]
+enum RefTarget {
+    /// Обикновена променлива — пишем директно в нейния слот.
+    Slot(crate::env::Slot),
+    /// `obj.Prop` — полето на обект (клас: `set_property`; иначе `props`).
+    Field {
+        obj: VbaValue,
+        member: String,
+        is_set: bool,
+    },
+    /// `a(i)` / `a(i, j)` — елемент на масив (`Rc<RefCell<…>>`).
+    ArrayElem {
+        arr: crate::value::VbaArray,
+        idx: Vec<i64>,
+    },
+    /// `d(k)` — елемент на Collection/Dictionary.
+    Indexed { obj_id: usize, key: VbaValue },
+}
+
 pub struct Interp {
     pub procedures: ProcedureTable,
     pub env: Env,
@@ -94,6 +119,13 @@ pub struct Interp {
     ///
     /// Виж бележката при записването на полетата в `call_method_key`.
     class_frames: Vec<usize>,
+    /// `Dim x As New <Клас>` — име → име на класа.
+    ///
+    /// VBA създава инстанцията **при първото ползване** (`Dim b As New CostBook`
+    /// сам по себе си не създава обект). Затова `Stmt::Dim` само записва
+    /// обещанието тук, а `Expr::Var` / `member_call` го изпълнява
+    /// (`Interp::autonew`) — точно преди да опита да достъпи `Empty`.
+    autonew: std::collections::HashMap<String, String>,
     /// Разрешено ли е `Shell` да стартира процеси.
     ///
     /// **По подразбиране `false`.** Това е съзнателно: `Shell` е
@@ -184,9 +216,36 @@ impl Interp {
             var_types: std::collections::HashMap::new(),
             fixed_arrays: std::collections::HashSet::new(),
             class_frames: Vec::new(),
+            autonew: std::collections::HashMap::new(),
             // Сигурното по подразбиране. Виж док-коментара на полето.
             allow_shell: false,
         }
+    }
+
+    /// Зарежда **проект от няколко модула** в един интерпретатор — както
+    /// `VBAProject` в Excel.
+    ///
+    /// Входът е конкатенация на `.bas`/`.cls` файлове, всеки започващ със
+    /// `Attribute VB_Name = "Име"`. Реалният VBA проект е точно това: много
+    /// модули в един проект, затова емулаторът трябва да умее да ги зареди
+    /// заедно — иначе всеки модул се вижда като „един файл“ и класовете не
+    /// могат да викат модулни функции.
+    ///
+    /// Правилото за вида на модула (както в Excel):
+    /// * сегментът съдържа `VERSION 1.0 CLASS` (в началото си) → **клас**:
+    ///   процедурите се регистрират като `<Клас>.<Процедура>`, а `decls`
+    ///   стават полета на инстанцията;
+    /// * иначе → **стандартен модул**: процедурите стават глобални,
+    ///   `decls` стават глобални променливи.
+    ///
+    /// `.cls` файл, който има `VERSION 1.0 CLASS`, но няма `Attribute VB_Name`,
+    /// се приема с името на файла (файловото име е това, което Excel показва
+    /// в Project Explorer-а).
+    pub fn load_project(&mut self, src: &str) -> VbaResult<()> {
+        for seg in split_modules(src) {
+            self.load(seg)?;
+        }
+        Ok(())
     }
 
     /// Парсва source и регистрира всички процедури.
@@ -195,6 +254,12 @@ impl Interp {
     ///   `<class>.<proc>`, а `module.decls` стават полета на инстанцията.
     /// - Обикновен модул → процедурите се регистрират глобално, а
     ///   module-level декларации стават глобални променливи.
+    ///
+    /// **Дублирани имена на процедури → грешка** (Excel: `Ambiguous name
+    /// detected`). За един файл това е компилационна грешка; `load_project`
+    /// също го хваща между модулите. Преди дубликатът се презаписваше тихо и
+    /// кодът се изпълняваше с **последната** дефиниция (виж
+    /// `ProcedureTable::duplicates`).
     pub fn load(&mut self, src: &str) -> VbaResult<()> {
         let module = crate::parser::parse(src)?;
 
@@ -235,6 +300,7 @@ impl Interp {
                     proc_names,
                 },
             );
+            self.check_duplicates()?;
             Ok(())
         } else {
             // Module-level декларации → глобални променливи (инициализирани).
@@ -245,7 +311,24 @@ impl Interp {
             for proc_def in module.procedures {
                 self.procedures.add(proc_def);
             }
+            self.check_duplicates()?;
             Ok(())
+        }
+    }
+
+    /// Проверява `ProcedureTable::duplicates` и превръща намереното в
+    /// compile-грешка, каквато е в Excel (`Ambiguous name detected`).
+    ///
+    /// ВАЖНО: грешката е с **първата** срещната процедура (по ред на
+    /// появата), за да е стабилно съобщението при повторни пускания.
+    fn check_duplicates(&self) -> VbaResult<()> {
+        match self.procedures.duplicates.first() {
+            Some(name) => Err(VbaError::runtime(format!(
+                "Ambiguous name detected: `{}` is declared more than once in this project \
+                 (Excel: compile error). Rename one of the procedures.",
+                name
+            ))),
+            None => Ok(()),
         }
     }
 
@@ -435,8 +518,212 @@ impl Interp {
         self.invoke(name, args)
     }
 
+    /// Ако `name` е `Dim ... As New <Клас>` и още не е инстанциран — създава
+    /// обекта и го слага в слота (`Dim b As New CostBook`: обектът се ражда
+    /// при **първото ползване**, както в Excel).
+    ///
+    /// Защо не при `Dim`: VBA е lazy — `Dim b As New CostBook` без достъп до
+    /// `b` не вика `Class_Initialize`. Проверено с реален код: поле с
+    /// `As New` инициализира, когато му се присвои свойство, не по-рано.
+    ///
+    /// Зарежда се и когато стойността е `Nothing` (след `Set b = Nothing`),
+    /// защото тогава следващият достъп в VBA пак създава нов обект.
+    fn autonew(&mut self, name: &str) -> VbaResult<()> {
+        let key = name.to_lowercase();
+        let Some(class_name) = self.autonew.get(&key).cloned() else {
+            return Ok(());
+        };
+        let needs = match self.env.value(name) {
+            None | Some(VbaValue::Empty) | Some(VbaValue::Nothing) => true,
+            _ => false,
+        };
+        if needs {
+            let v = self.new_class_instance(&class_name)?;
+            self.env.assign(name, v);
+        }
+        Ok(())
+    }
+
+    /// Извиква процедура по име, когато е наличен **AST на аргументите**.
+    ///
+    /// Разликата от [`call`](Self::call): тук знаем кой аргумент е променлива
+    /// (`book`, `obj.List`, `a(i)`), значи можем да го подадем по референция
+    /// (`ByRef`), както прави VBA. Израз (`b + 1`, `MakeArr()`) няма къде да
+    /// запише резултата — той остава по стойност.
+    ///
+    /// Вграденият (`builtin`) остава по стойност: те са чисти функции.
+    pub(crate) fn call_with_ast(&mut self, name: &str, arg_exprs: &[Expr]) -> VbaResult<VbaValue> {
+        let Some(proc) = self.procedures.get(name).cloned() else {
+            // Builtin → стойностите са му достатъчни.
+            let vals = self.eval_args(arg_exprs)?;
+            return self.invoke(name, &vals);
+        };
+
+        // 1) Целите се класифицират ПРЕДИ да се изчислят стойностите — трябва
+        //    да знаем слотовете/елементите на аргументите.
+        let mut targets: Vec<(usize, RefTarget)> = Vec::new();
+        let mut slots: Vec<Option<crate::env::Slot>> = Vec::with_capacity(arg_exprs.len());
+        for (i, e) in arg_exprs.iter().enumerate() {
+            let is_ref = proc.def.param_byref.get(i).copied().unwrap_or(false);
+            if !is_ref {
+                slots.push(None);
+                continue;
+            }
+            match self.ref_target(e)? {
+                Some(RefTarget::Slot(s)) => slots.push(Some(s)),
+                Some(t) => {
+                    slots.push(None);
+                    targets.push((i, t));
+                }
+                None => slots.push(None),
+            }
+        }
+
+        // 2) Стойностите за обвързване.
+        let vals = self.eval_args(arg_exprs)?;
+        self.call_def_impl(&proc.def, &vals, &slots, &targets)
+    }
+
+    /// Оценява списък от аргументи в стойности.
+    fn eval_args(&mut self, exprs: &[Expr]) -> VbaResult<Vec<VbaValue>> {
+        let mut out = Vec::with_capacity(exprs.len());
+        for e in exprs {
+            out.push(self.eval(e)?);
+        }
+        Ok(out)
+    }
+
+    /// Класифицира израз като „променлива, чиято стойност може да се запише
+    /// обратно“ (цел за `ByRef`). `None` за изрази с резултат.
+    fn ref_target(&mut self, e: &Expr) -> VbaResult<Option<RefTarget>> {
+        match e {
+            Expr::Var(name) => Ok(self.env.slot(name).map(RefTarget::Slot)),
+            Expr::Paren(inner) => self.ref_target(inner),
+            // ------------------------------------------------------------------
+            // `a(i)` идва като `Expr::Index` от `parse_postfix`, но и като
+            // `Expr::Call` от `parse_call_arg` (името `a` е `Ident`, значи
+            // `expr_after_name` прави `Call{a, [i]}`). Двете трябва да дадат
+            // една и съща цел, иначе `ByRef` за `a(2)` е тих no-op.
+            // ------------------------------------------------------------------
+            Expr::Call { name, args } => {
+                let Some(VbaValue::Array(arr)) = self.env.value(name) else {
+                    return Ok(None);
+                };
+                let mut idx = Vec::with_capacity(args.len());
+                for i in args {
+                    idx.push(self.eval(i)?.as_int().unwrap_or(0));
+                }
+                Ok(Some(RefTarget::ArrayElem { arr, idx }))
+            }
+            Expr::Index { target, index } => {
+                let base = self.eval(target)?;
+                let mut idx = Vec::with_capacity(index.len());
+                for i in index {
+                    idx.push(self.eval(i)?.as_int().unwrap_or(0));
+                }
+                match base {
+                    VbaValue::Array(arr) => Ok(Some(RefTarget::ArrayElem { arr, idx })),
+                    VbaValue::Object(id) => {
+                        let key = idx
+                            .first()
+                            .map(|n| VbaValue::Int(*n))
+                            .unwrap_or(VbaValue::Empty);
+                        Ok(Some(RefTarget::Indexed { obj_id: id, key }))
+                    }
+                    _ => Ok(None),
+                }
+            }
+            Expr::Member { target, member } => {
+                let obj = self.eval(target)?;
+                Ok(Some(RefTarget::Field {
+                    obj,
+                    member: member.clone(),
+                    is_set: false,
+                }))
+            }
+            _ => Ok(None),
+        }
+    }
+
     fn call_def(&mut self, def: &ProcedureDef, args: &[VbaValue]) -> VbaResult<VbaValue> {
-        self.env.push_scope();
+        // Без AST (напр. `Interp::call` отвън) няма слотове → всичко по стойност.
+        let targets: Vec<(usize, RefTarget)> = Vec::new();
+        let slots: Vec<Option<crate::env::Slot>> = vec![None; args.len()];
+        self.call_def_impl(def, args, &slots, &targets)
+    }
+    /// Записва стойността на `ByRef` аргумент обратно в мястото, откъдето е
+    /// дошла (това е разликата между `ByRef` и `ByVal`).
+    fn commit_ref(&mut self, target: &RefTarget, v: VbaValue) -> VbaResult<()> {
+        match target {
+            RefTarget::Slot(slot) => {
+                *slot.borrow_mut() = v;
+                Ok(())
+            }
+            RefTarget::Field {
+                obj,
+                member,
+                is_set,
+            } => {
+                if let VbaValue::Object(id) = obj {
+                    let id = *id;
+                    if self.is_class_instance(id) {
+                        return self.set_property(id, member, v, *is_set);
+                    }
+                    self.objects[id].set(member, v);
+                    return Ok(());
+                }
+                Err(VbaError::runtime(format!(
+                    "ByRef: `{}` is not an object and cannot receive the value",
+                    member
+                )))
+            }
+            RefTarget::ArrayElem { arr, idx } => {
+                let mut data = arr.borrow_mut();
+                let res = match idx.len() {
+                    1 => data.set(idx[0], v),
+                    2 => data.set2(idx[0], idx[1], v),
+                    _ => Err(()),
+                };
+                res.map_err(|_| VbaError::runtime("ByRef: array index out of bounds"))
+            }
+            RefTarget::Indexed { obj_id, key } => {
+                let id = *obj_id;
+                let tn = self.objects[id].type_name.to_lowercase();
+                if tn == "dictionary" || tn == "collection" {
+                    self.index_set(id, key.clone(), v)
+                } else {
+                    self.objects[id].set(&key.as_string(), v);
+                    Ok(())
+                }
+            }
+        }
+    }
+    /// Тялото на извикването: обхвати, параметри (вкл. `ByRef`), изпълнение и
+    /// запис обратно на `ByRef` аргументите.
+    fn call_def_impl(
+        &mut self,
+        def: &ProcedureDef,
+        args: &[VbaValue],
+        slots: &[Option<crate::env::Slot>],
+        targets: &[(usize, RefTarget)],
+    ) -> VbaResult<VbaValue> {
+        // ------------------------------------------------------------------
+        // Обхвати на процедурата (както в VBA)
+        // ------------------------------------------------------------------
+        //
+        // VBA има две нива на локални променливи:
+        //   * `Argument` обхват — параметрите и `Function`-ското име (`proc`);
+        //   * `Local` обхват — `Dim` в тялото. Той **вижда** `Argument`,
+        //     затова `Dim x` в процедура, която има параметър `x`, е
+        //     `Ambiguous name detected`; ние приближаваме с предимство на
+        //     локалния, но параметърът остава достъпен.
+        //
+        // Глобалният обхват (`scopes[0]`) остава видим — module-level `Dim`
+        // и `Public x` се споделят от всички процедури. **`Local` гледа
+        // само надолу**, значи `Dim i` в процедура не пипа глобалното `i`.
+        self.env.push_scope(); // Local
+        self.env.push_scope(); // Argument
+
         // `ParamArray` — всички аргументи от позицията на последния параметър
         // нататък се събират в един масив (0-based Variant()).
         //
@@ -477,6 +764,33 @@ impl Interp {
             };
             self.env.define(p, v);
         }
+        // ------------------------------------------------------------------
+        // `ByRef` — VBA подава аргументите по референция
+        // ------------------------------------------------------------------
+        //
+        // VBA: параметър без модификатор (или с `ByRef`) е референция към
+        // променливата на викащия. Затова `Sub AddLot(ByRef b As Variant)` с
+        // `b = 10` / `ReDim b(5)` променя викащата променлива.
+        //
+        // Преди това емулаторът подаваше копие и промяната изчезваше
+        // **без грешка** — тихо грешен резултат (`qty=0` вместо `10`).
+        //
+        // Сега параметърът получава СЪЩИЯ слот (`Env::define_slot`), значи
+        // `assign`/`ReDim` в тялото пишат направо в променливата на викащия.
+        // Подава се само когато аргументът е прост път до променлива
+        // (`book`, `obj.List`, `a(i)`) — израз (`AddLot b + 1, 10`) няма
+        // слот и остава ByVal, както в VBA за изрази с резултат.
+        for (i, slot) in slots.iter().enumerate() {
+            if Some(i) == pa_index {
+                continue;
+            }
+            if !def.param_byref.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            if let Some(slot) = slot {
+                self.env.define_slot(&def.params[i], slot.clone());
+            }
+        }
         if def.kind.returns_value() {
             self.env.define(&def.name, VbaValue::Empty);
         }
@@ -487,8 +801,17 @@ impl Interp {
         let saved_err = self.err_value.take();
 
         let result = self.exec_procedure_body(&def.body);
-        let ret = self.env.get(&def.name).cloned().unwrap_or(VbaValue::Empty);
-        self.env.pop_scope();
+        let ret = self.env.get_or_empty(&def.name);
+        // ⚠️ Стойностите на `ByRef` аргументите трябва да се прочетат
+        // ПРЕДИ `pop_scope()` — след това scope-овете на процедурата вече ги
+        // няма и `env.value("x")` връща `Empty` (→ 0). Точно този капан
+        // направи `a(2)` = 0 вместо 11 (виж `bug74_byref_array_element_…`).
+        let ref_values: Vec<(usize, VbaValue)> = targets
+            .iter()
+            .map(|(i, _)| (*i, self.env.get_or_empty(&def.params[*i])))
+            .collect();
+        self.env.pop_scope(); // Argument
+        self.env.pop_scope(); // Local
 
         // Изчистваме „отворения“ ред (`Debug.Print "x";`) при край на
         // процедурата — иначе последният ред изчезва от изхода.
@@ -502,6 +825,17 @@ impl Interp {
 
         self.on_error = saved_on_error;
         self.err_value = saved_err;
+
+        // ------------------------------------------------------------------
+        // `ByRef`: записваме стойността обратно в целта на викащия.
+        // ------------------------------------------------------------------
+        //
+        // Изрази като `obj.Field` / `a(i)` не са слот — те се записват тук.
+        // Прави се и при грешка (частичната промяна остава, както в VBA).
+        for (n, (_, target)) in targets.iter().enumerate() {
+            let v = ref_values[n].1.clone();
+            self.commit_ref(target, v)?;
+        }
 
         match result {
             Ok(_) => Ok(if def.kind.returns_value() {
@@ -632,11 +966,7 @@ impl Interp {
         let result = self.exec_procedure_body(&proc.def.body);
         self.class_frames.pop();
         self.class_stack.pop();
-        let ret = self
-            .env
-            .get(&proc.def.name)
-            .cloned()
-            .unwrap_or(VbaValue::Empty);
+        let ret = self.env.value(&proc.def.name).unwrap_or(VbaValue::Empty);
 
         // Записваме обратно полетата (state на инстанцията).
         //
@@ -658,7 +988,7 @@ impl Interp {
         let is_outermost_frame = !self.class_frames.contains(&id);
         if is_outermost_frame {
             for (name, _) in &fields {
-                if let Some(v) = self.env.get(name).cloned() {
+                if let Some(v) = self.env.value(name) {
                     self.objects[id].set(name, v);
                 }
             }
@@ -670,7 +1000,7 @@ impl Interp {
         } else {
             fields
                 .iter()
-                .filter_map(|(name, _)| self.env.get(name).cloned().map(|v| (name.clone(), v)))
+                .filter_map(|(name, _)| self.env.value(name).map(|v| (name.clone(), v)))
                 .collect()
         };
         self.env.pop_scope();
@@ -923,6 +1253,14 @@ impl Interp {
                     if let Some(t) = &d.type_name {
                         self.var_types.insert(d.name.to_lowercase(), t.clone());
                     }
+                    // `Dim x As New <Клас>` — VBA създава обекта при ПЪРВИЯ
+                    // достъп, не тук. Затова само записваме обещанието;
+                    // `Interp::autonew` го изпълнява при четене.
+                    if d.as_new {
+                        if let Some(t) = &d.type_name {
+                            self.autonew.insert(d.name.to_lowercase(), t.clone());
+                        }
+                    }
                     // `Dim a(1 To 3)` / `Dim b(10)` — ФИКСИРАН масив: `Erase`
                     // трябва да нулира елементите, а не да го освободи.
                     if d.bounds.is_some() {
@@ -965,7 +1303,7 @@ impl Interp {
                             .get(&target.to_lowercase())
                             .map(|s| s.as_str()),
                     );
-                    if let Some(VbaValue::Array(a)) = self.env.get(target).cloned() {
+                    if let Some(VbaValue::Array(a)) = self.env.value(target) {
                         let mut d = a.borrow_mut();
                         for it in d.items.iter_mut() {
                             *it = fill.clone();
@@ -987,7 +1325,7 @@ impl Interp {
                     idx.push(self.eval(e)?.as_int().unwrap_or(0));
                 }
                 let v = self.eval(value)?;
-                let arr = match self.env.get(target).cloned() {
+                let arr = match self.env.value(target) {
                     Some(VbaValue::Array(a)) => a,
                     Some(VbaValue::Empty) => {
                         return Err(VbaError::runtime(format!(
@@ -1050,7 +1388,7 @@ impl Interp {
                 let new_vec = if *preserve {
                     // VBA: при 2D `Preserve` може да се променя само ПОСЛЕДНАТА
                     // размерност; при 1D — размерността.
-                    let existing = self.env.get(target).cloned();
+                    let existing = self.env.value(target);
                     let (old_dims, old_ndims, items) = match existing {
                         Some(VbaValue::Array(a)) => {
                             let d = a.borrow();
@@ -1162,7 +1500,7 @@ impl Interp {
                 is_set: _,
             } => {
                 let v = self.eval(value)?;
-                let obj = match self.env.get(target).cloned() {
+                let obj = match self.env.value(target) {
                     Some(o) => o,
                     None => {
                         return Err(VbaError::runtime(format!(
@@ -1309,13 +1647,10 @@ impl Interp {
                 }
                 Ok(ControlFlow::Normal)
             }
-            Stmt::CallStmt { name, args } => {
-                let vals = args
-                    .iter()
-                    .map(|e| self.eval(e))
-                    .collect::<VbaResult<Vec<_>>>()?;
+            Stmt::CallStmt { name, args, .. } => {
                 // `Err.Clear` / `Err.Raise` — вградени, не член на обект
                 if is_err_member(name) {
+                    let vals = self.eval_args(args)?;
                     self.invoke(name, &vals)?;
                     return Ok(ControlFlow::Normal);
                 }
@@ -1324,9 +1659,11 @@ impl Interp {
                     let obj_name = &name[..dot];
                     let member = &name[dot + 1..];
                     let obj_val = self.eval(&Expr::Var(obj_name.to_string()))?;
+                    let vals = self.eval_args(args)?;
                     self.member_call(&obj_val, member, &vals)?;
                 } else {
-                    self.invoke(name, &vals)?;
+                    // ПРЕЗ AST: така `ByRef` аргументите се подават по референция.
+                    self.call_with_ast(name, args)?;
                 }
                 Ok(ControlFlow::Normal)
             }
@@ -1612,7 +1949,7 @@ impl Interp {
                 for a in args {
                     vals.push(self.eval(a)?);
                 }
-                let obj_val = self.env.get(&target).cloned().unwrap_or(VbaValue::Empty);
+                let obj_val = self.env.value(&target).unwrap_or(VbaValue::Empty);
                 // ВАЖНО: грешките от `member_call` НЕ се поглъщат за реални
                 // COM обекти (Dictionary/Collection). Преди тук `let _ =` ги
                 // изяждаше и `.Add "k", "v"` МЪЛЧЕШЕ проваляше → `.Count` 0.
@@ -1665,6 +2002,13 @@ impl Interp {
         // Семантиката е измерена в реален Excel (ProbeFileIO.bas).
         // ------------------------------------------------------------------
         let lname = name.to_lowercase();
+        // Типовите суфикси (`Input$`, `Mid$`, …) не променят коя функция
+        // се вика — само върнатия тип. `builtins::lookup` ги маха, но
+        // `invoke` сверява името директно, затова го правим и тук.
+        let lname = lname
+            .strip_suffix(['$', '%', '&', '@', '!', '#'])
+            .unwrap_or(&lname)
+            .to_string();
         match lname.as_str() {
             "freefile" => return Ok(VbaValue::Int(self.files.free_file())),
             "eof" => {
@@ -1692,6 +2036,23 @@ impl Interp {
             "filelen" => {
                 let p = args.first().map(|v| v.as_string()).unwrap_or_default();
                 return Ok(VbaValue::Int(self.files.file_len(&p)?));
+            }
+            // ------------------------------------------------------------
+            // `Input$(n, [#]f)` / `Input(n, [#]f)` — чете n знака.
+            //
+            // Каноничното четене на цял файл (CSV) в един низ:
+            //   txt = Input$(LOF(f), f)
+            // Преди липсваше → `unknown procedure: Input$`.
+            //
+            // Позицията е след прочетеното; `n` по-голямо от остатъка дава
+            // остатъка (без грешка) — каквото прави Excel за текстови файлове.
+            // Вторият аргумент може да е `#5` или `5` (парсерът дава число).
+            // ------------------------------------------------------------
+            "input" => {
+                let n = args.first().and_then(|v| v.as_int()).unwrap_or(0);
+                let f = args.get(1).and_then(|v| v.as_int()).unwrap_or(-1);
+                let s = self.files.input_chars(n, f)?;
+                return Ok(VbaValue::Str(s));
             }
             "kill" => {
                 let p = args.first().map(|v| v.as_string()).unwrap_or_default();
@@ -1980,7 +2341,7 @@ impl Interp {
         if let Some(class_name) = self.class_stack.last().cloned() {
             let qualified = format!("{}.{}", class_name, name);
             if self.procedures.contains(&qualified) {
-                let me = self.env.get("me").cloned();
+                let me = self.env.value("me");
                 if let Some(me) = me {
                     return self.call_method(&me, name, args);
                 }
@@ -2037,8 +2398,7 @@ impl Interp {
             Expr::Me => {
                 // `Me` е дефиниран в scope-а на метода като обект-референция.
                 self.env
-                    .get("me")
-                    .cloned()
+                    .value("me")
                     .ok_or_else(|| VbaError::runtime("Me: used outside a class method"))
             }
             Expr::NewObject { type_name } => {
@@ -2064,8 +2424,13 @@ impl Interp {
             Expr::Paren(e) => self.eval(e),
             Expr::DateLit(serial) => Ok(VbaValue::Date(*serial)),
             Expr::Var(name) => {
-                if let Some(v) = self.env.get(name) {
-                    return Ok(v.clone());
+                // `Dim b As New CostBook` — обектът се създава при ПЪРВИЯ
+                // достъп (lazy, както в Excel), а не при `Dim`.
+                if self.autonew.contains_key(&name.to_lowercase()) {
+                    self.autonew(name)?;
+                }
+                if let Some(v) = self.env.value(name) {
+                    return Ok(v);
                 }
                 // `.name` в `With` блок: разрешаваме спрямо `with_stack`.
                 // (`Debug.Print .recordCount`, `Len(.Text)`)
@@ -2197,7 +2562,7 @@ impl Interp {
                     let base = self
                         .with_stack
                         .last()
-                        .and_then(|t| self.env.get(t).cloned())
+                        .and_then(|t| self.env.value(t))
                         .unwrap_or(VbaValue::Empty);
                     return Ok(self
                         .member_call(&base, member, &vals)
@@ -2206,6 +2571,9 @@ impl Interp {
                 self.member_call(&obj_val, member, &vals)
             }
             Expr::Call { name, args } => {
+                // `ByRef`: когато не е `obj.Method` и не е builtin, аргументите
+                // се подават през AST-а (`call_with_ast`), за да може
+                // процедурата да приеме променлива по референция.
                 let mut vals = Vec::new();
                 for a in args {
                     vals.push(self.eval(a)?);
@@ -2221,10 +2589,6 @@ impl Interp {
                     let obj_val = self.eval(&Expr::Var(obj_name.to_string()))?;
                     return self.member_call(&obj_val, member, &vals);
                 }
-                // 1) Потребителска процедура
-                if self.procedures.contains(name) {
-                    return self.call(name, &vals);
-                }
                 // `TypeName(s)` / `VarType(s)` за променлива, декларирана `As Single`.
                 //
                 // Защо тук и защо е нужно: builtin вижда само СТОЙНОСТТА
@@ -2238,12 +2602,16 @@ impl Interp {
                 if let Some(kind) = single_type_query(name, args, &self.var_types) {
                     return Ok(kind);
                 }
+                // 1) Потребителска процедура — през AST, за да работят `ByRef`.
+                if self.procedures.contains(name) {
+                    return self.call_with_ast(name, args);
+                }
                 // 2) Builtin
                 if builtins::is_builtin(name) {
                     return self.invoke(name, &vals);
                 }
                 // 3) Локална променлива-масив → index
-                if let Some(VbaValue::Array(arr)) = self.env.get(name).cloned() {
+                if let Some(VbaValue::Array(arr)) = self.env.value(name) {
                     let data = arr.borrow();
                     let got = if vals.len() == 1 {
                         let idx = vals[0].as_int().unwrap_or(0);
@@ -2282,7 +2650,7 @@ impl Interp {
                 // VBA позволява `coll(1)` като shorthand за `coll.Item(1)`.
                 // Без това `Data(i)` се третира като извикване на процедура
                 // `Data` и гърми с "неизвестна процедура".
-                if let Some(VbaValue::Object(id)) = self.env.get(name).cloned() {
+                if let Some(VbaValue::Object(id)) = self.env.value(name) {
                     let t = self
                         .objects
                         .get(id)
@@ -2887,7 +3255,7 @@ impl Interp {
     /// членът не е достъпен.
     fn eval_with_member(&mut self, member: &str) -> Option<VbaValue> {
         let target = self.with_stack.last().cloned()?;
-        let base = self.env.get(&target).cloned().unwrap_or(VbaValue::Empty);
+        let base = self.env.value(&target).unwrap_or(VbaValue::Empty);
         self.member_get(&base, member).ok()
     }
 
@@ -2905,11 +3273,7 @@ impl Interp {
         value: VbaValue,
     ) -> VbaResult<()> {
         let segs = split_member_path(path);
-        let base = self
-            .env
-            .get(target_name)
-            .cloned()
-            .unwrap_or(VbaValue::Empty);
+        let base = self.env.value(target_name).unwrap_or(VbaValue::Empty);
         let mut cur = base;
         for i in 0..segs.len() {
             let (name, args) = &segs[i];
@@ -2959,7 +3323,7 @@ impl Interp {
     /// statement-ът е no-op. (Избягва шум при `MSForms.ComboBox` и др.)
     fn is_op_path_relevant(&self, target_name: &str, _member: &str) -> bool {
         matches!(
-            self.env.get(target_name),
+            self.env.get(target_name).as_deref(),
             Some(VbaValue::Object(id)) if self.objects.get(*id).map(|o| o.excel.is_some()).unwrap_or(false)
         )
     }
@@ -4439,8 +4803,96 @@ fn msgbox_first_button(buttons: i64) -> i64 {
     }
 }
 
+/// Изпълнява source и връща готов `Interp` (за тестове и библиотека).
 pub fn run_source(src: &str) -> VbaResult<Interp> {
     let mut interp = Interp::new();
     interp.load(src)?;
     Ok(interp)
+}
+
+/// Реже конкатениран VBA проект на отделни модули.
+///
+/// Граници:
+/// * `VERSION 1.0 CLASS` — начало на **клас** (`.cls`). Това е първият ред на
+///   `.cls`, а `parser::parse` го разпознава като клас само когато е на
+///   първия ред на входа — затова сегментът трябва да започва точно там.
+/// * `Attribute VB_Name = "Име"` — начало на модул, **освен** когато
+///   сегментът, който тече, вече е клас (тогава това е `VB_Name` на класа).
+///
+/// **Всичко преди първата граница е един модул** — така `.vba` файл без
+/// `Attribute` (обикновен тестов файл) продължава да работи.
+///
+/// Защо и двете: `.bas`, предхождащ `.cls` в конкатенацията, даваше
+/// `expected Sub/Function/Property, got Keyword(Version)` — `VERSION` е
+/// в средата на входа, а `parse` го чака само на първия ред.
+pub fn split_modules(src: &str) -> Vec<&str> {
+    let mut starts: Vec<usize> = Vec::new();
+    let mut offset = 0usize;
+    // Състояние на текущия сегмент:
+    //   * не сме в клас → всеки `Attribute VB_Name` започва нов модул;
+    //   * в клас, чието име още не е видяно → следващият `Attribute VB_Name`
+    //     е **този на класа** (част от сегмента);
+    //   * след това → следващият `Attribute VB_Name` започва нов модул.
+    let mut in_class = false;
+    let mut class_name_seen = false;
+
+    for line in src.split_inclusive('\n') {
+        let t = line.trim_start().to_ascii_lowercase();
+        if t.starts_with("version 1.0 class") {
+            starts.push(offset);
+            in_class = true;
+            class_name_seen = false;
+        } else if t.starts_with("attribute vb_name") {
+            if in_class && !class_name_seen {
+                class_name_seen = true;
+            } else {
+                starts.push(offset);
+                in_class = false;
+                class_name_seen = false;
+            }
+        }
+        offset += line.len();
+    }
+    if starts.is_empty() {
+        return vec![src];
+    }
+    // Първият сегмент започва от 0, за да не се загуби нищо пред първата
+    // граница (напр. заглавен коментар на файла или `Option Explicit`).
+    starts[0] = 0;
+    let mut out = Vec::with_capacity(starts.len());
+    for i in 0..starts.len() {
+        let end = starts.get(i + 1).copied().unwrap_or(src.len());
+        out.push(&src[starts[i]..end]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod split_modules_tests {
+    use super::split_modules;
+
+    #[test]
+    fn three_modules_are_separated() {
+        let src = "Attribute VB_Name = \"modFx\"\nSub A()\nEnd Sub\nAttribute VB_Name = \"main\"\nSub B()\nEnd Sub\n";
+        let segs = split_modules(src);
+        assert_eq!(segs.len(), 2, "segs = {:?}", segs);
+        assert!(segs[0].contains("modFx"));
+        assert!(segs[1].contains("main"));
+    }
+
+    #[test]
+    fn class_segment_starts_at_version_line() {
+        let src = "Attribute VB_Name = \"modFx\"\nSub A()\nEnd Sub\nVERSION 1.0 CLASS\nBEGIN\nEND\nAttribute VB_Name = \"CostBook\"\nSub B()\nEnd Sub\nAttribute VB_Name = \"main\"\nSub C()\nEnd Sub\n";
+        let segs = split_modules(src);
+        assert_eq!(segs.len(), 3, "segs = {:#?}", segs);
+        assert!(segs[1].starts_with("VERSION"), "segs[1] = {:?}", segs[1]);
+        assert!(segs[1].contains("CostBook"));
+        assert!(segs[2].contains("Sub C"));
+    }
+
+    #[test]
+    fn single_module_without_attribute_stays_whole() {
+        let src = "Sub Main()\nEnd Sub\n";
+        assert_eq!(split_modules(src).len(), 1);
+    }
 }

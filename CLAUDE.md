@@ -30,7 +30,7 @@ Rules models get wrong most often (all verified against real Excel):
 
 ```bash
 cargo build --release
-cargo test -- --test-threads=1     # 575 tests
+cargo test -- --test-threads=1     # 601 tests
 cargo fmt --check
 cargo clippy --all-targets
 ```

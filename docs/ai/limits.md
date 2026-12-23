@@ -1,7 +1,10 @@
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.1`.
+> Every claim below is verified against `vba-emulator 1.0.2`.
+>
+> §5b lists what used to be broken and now **works** — read that too,
+> otherwise you will avoid features that are fine.
 
 If a feature is in this file, do not use it. Write the VBA without it,
 or tell the user the code must be adapted before it goes into Excel.
@@ -149,6 +152,30 @@ manual character loop.
 `Hex`/`Oct` now exist, `Val` parses `&H`/`&O`, `CInt`/`CLng`/`CByte`
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
+
+## 5b. No longer limits — fixed in v1.0.2
+
+These were **silent** wrong answers before v1.0.2 (a report printed `0`
+with no error). They now match Excel, so **do use them**:
+
+| Feature | Before v1.0.2 | Now |
+|---|---|---|
+| `ByRef` parameter, whole variable (`b = n`, `s = tmp`) | caller kept the old value — **silently** | ✅ reaches the caller |
+| `ReDim v(5)` on a `ByRef` Variant parameter | caller's array vanished (`IsArray` → `False`) | ✅ resizes the caller's array |
+| `ByRef` on an array element (`AddOne a(2)`) | element unchanged | ✅ |
+| `ByRef` on a class field (`AddOne c.Total`) | field unchanged | ✅ calls `Property Let` |
+| `Set x = New MyClass` | `unsupported type (expected Collection/Dictionary)` | ✅ creates the instance |
+| `Dim x As New MyClass` | `member_call on a non-object` | ✅ lazy instance on first use |
+| class method calling a **module** function | `member_call on a non-object` | ✅ (one project, like Excel) |
+| `Input$(n, #f)` / `Input(n, #f)` | `unknown procedure: Input$` | ✅ reads n characters |
+| duplicate procedure names | last one won — **silently** | ✅ `Ambiguous name detected` (lint L12 too) |
+| `Debug.Print` lines before a runtime error | lost by the CLI | ✅ printed before the error |
+| several `.bas`/`.cls` files | one file only; concat by hand | ✅ `vba-emulator a.bas b.cls main.bas` or `--project dir/` |
+| procedure argument on the CLI | `too many arguments` | ✅ `vba-emulator file.bas Proc arg1 arg2` |
+
+⚠️ **What `ByRef` does NOT reach**: a `ByVal` parameter (a copy, by design)
+and an **expression** such as `AddOne n + 1` — there is no variable to
+write back to, exactly as in Excel.
 
 ## 6. Absent entirely
 

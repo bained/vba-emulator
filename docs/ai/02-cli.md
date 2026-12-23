@@ -1,27 +1,34 @@
 # CLI reference
 
 ```
-vba-emulator [options] <file.vba> [procedure]
-vba-emulator --lint [--strict] <file.vba>
+vba-emulator [options] <file.bas|file.cls>... [procedure [args...]]
+vba-emulator --project <dir> [procedure [args...]]
+vba-emulator --lint [--strict] <file...>
 ```
 
-The first positional argument is the VBA source file. The optional
-second one is the procedure to run — it defaults to `Main`.
+The first positional argument is the VBA source file. **Any further
+argument that is an existing file** is loaded as another module of the
+same project (`Attribute VB_Name` decides where one module ends and the
+next begins). After the files, the next word is the procedure to run
+(default `Main`), and everything after it is passed to that procedure as
+`String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.1`.
+Verified behaviour of `vba-emulator 1.0.2`.
 
 ## Options
 
 | Flag | Effect |
 |---|---|
-| `--lint` | Parse and check only. **Never executes.** |
+| `--lint` | Parse and check only. **Never executes.** Accepts **several** files. |
 | `--strict` | With `--lint`: also exit 1 on warnings (not just errors). |
 | `--sandbox` | Confine file I/O to `%TEMP%\vba_sandbox` (this is the default). |
 | `--sandbox <dir>` | Confine file I/O to `<dir>`. |
 | `--sandbox off` | Full file system access. Accepts `none` too. |
 | `--sandbox=<value>` | Same, as one token. |
+| `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
+| `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.1` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.2` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -29,6 +36,31 @@ grant process execution; `--sandbox off` alone still leaves `Shell`
 inert (it returns `0` and starts nothing).
 
 Unknown options are an error (`unknown option: --foo`, exit 2).
+
+## Several modules — like one VBAProject
+
+```bash
+vba-emulator src/modFx.bas src/CostBook.cls src/main.bas Main
+vba-emulator --project src/                 # every .bas/.cls in src/
+```
+
+A `.cls` file (one that starts with `VERSION 1.0 CLASS`) becomes a **class
+module**: `New CostBook` works, and its methods may call functions from the
+`.bas` modules — exactly as inside Excel, where the whole project is one
+unit. A file without `Attribute VB_Name` is loaded as a single standalone
+module, so old single-file tests keep working.
+
+## Procedure argument with its own arguments
+
+```bash
+$ vba-emulator tests.bas RunGroup csv 2024
+a=csv b=2024
+```
+
+Each trailing argument arrives as a `String` (VBA has no CLI convention,
+so this mirrors `Application.Run "Proc", "csv", "2024"`). This removes the
+old `too many arguments` limitation and the need for one entry point per
+test group.
 
 ## Running
 

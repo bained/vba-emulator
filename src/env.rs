@@ -1,19 +1,48 @@
 //! Environment и таблица на процедурите.
 //!
-//! - `Env` е стек от обхвати (scopes). Променливите се търсят от вътрешния
-//!   навън; `Dim` дефинира в текущия scope.
+//! - `Env` е стек от обхвати (scopes) — **със слотове по референция**.
 //! - `ProcedureTable` пази всички `Sub`/`Function` по име (lowercase ключ,
 //!   защото VBA не е case-sensitive).
+//!
+//! ## Защо променливата е `Rc<RefCell<VbaValue>>`, а не `VbaValue`
+//!
+//! VBA променливите са **слотове**: `Sub AddLot(ByRef b As Variant)` получава
+//! *слота* на аргумента, не негово копие. Затова `b = 10` и `ReDim b(5)`
+//! се виждат от викащия. С `HashMap<String, VbaValue>` всяко assign пишеше
+//! само в локалното копие и промяната **изчезваше без грешка** (тихо грешен
+//! резултат — `qty=0` вместо `10`).
+//!
+//! С `Rc<RefCell<VbaValue>>`:
+//! * `assign` пише в **слота**, значи всички, които го сочат, го виждат;
+//! * `ReDim`/`Set x = …` (запис на цялата променлива) също стига до викащия;
+//! * обхватите вътре в процедура (`If`, `For`, `With`) виждат външните слотове
+//!   (VBA няма block scope за `Dim`).
+//!
+//! Това е същият механизъм, който вече се ползва за масивите
+//! (`VbaArray = Rc<RefCell<VbaArrayData>>`) — не се въвежда нов модел на паметта.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::ast::ProcedureDef;
 use crate::error::{VbaError, VbaResult};
 use crate::value::VbaValue;
 
+/// Една променлива: слот, който може да се споделя (ByRef).
+pub type Slot = Rc<RefCell<VbaValue>>;
+
+/// Нов слот с дадена стойност.
+pub fn new_slot(v: VbaValue) -> Slot {
+    Rc::new(RefCell::new(v))
+}
+
 #[derive(Debug, Default)]
 pub struct Env {
-    scopes: Vec<HashMap<String, VbaValue>>,
+    /// Стек от обхвати. `scopes[0]` е **глобалният** (module-level `Dim`,
+    /// `Public x`) — той се вижда от всяка процедура. Всеки `Sub`/`Function`
+    /// добавя още два: свой `Local` обхват и вътрешен за аргументите.
+    scopes: Vec<HashMap<String, Slot>>,
 }
 
 impl Env {
@@ -31,39 +60,63 @@ impl Env {
         self.scopes.pop();
     }
 
-    /// Дефинира променлива в текущия (най-вътрешен) scope.
+    /// Дефинира променлива в текущия (най-вътрешен) scope с **нов слот**.
     pub fn define(&mut self, name: &str, value: VbaValue) {
-        let key = name.to_lowercase();
-        self.scopes.last_mut().unwrap().insert(key, value);
+        self.define_slot(name, new_slot(value));
     }
 
-    /// Присвоява: ако променливата съществува в някой scope — там,
-    /// иначе в текущия.
+    /// Дефинира променлива в текущия scope със **съществуващ** слот.
+    ///
+    /// Това е `ByRef`: параметърът и викащият аргумент сочат един и същ слот.
+    pub fn define_slot(&mut self, name: &str, slot: Slot) {
+        let key = name.to_lowercase();
+        self.scopes.last_mut().unwrap().insert(key, slot);
+    }
+
+    /// Присвоява: ако променливата съществува в някой scope — в **нейния
+    /// слот** (значи промяната се вижда от всички, които я сочат, включително
+    /// ByRef викащия), иначе дефинира нова в текущия scope.
     pub fn assign(&mut self, name: &str, value: VbaValue) {
         let key = name.to_lowercase();
-        for scope in self.scopes.iter_mut().rev() {
-            if scope.contains_key(&key) {
-                scope.insert(key, value);
+        for scope in self.scopes.iter().rev() {
+            if let Some(slot) = scope.get(&key) {
+                *slot.borrow_mut() = value;
                 return;
             }
         }
-        self.scopes.last_mut().unwrap().insert(key, value);
+        self.scopes.last_mut().unwrap().insert(key, new_slot(value));
     }
 
-    pub fn get(&self, name: &str) -> Option<&VbaValue> {
+    /// Слотът на име (за ByRef връзване на аргумент).
+    pub fn slot(&self, name: &str) -> Option<Slot> {
         let key = name.to_lowercase();
+        self.scopes.iter().rev().find_map(|s| s.get(&key)).cloned()
+    }
+
+    pub fn get(&self, name: &str) -> Option<std::cell::Ref<'_, VbaValue>> {
+        let key = name.to_lowercase();
+        // Търсим в самите обхвати (не през `slot()`, който клонира `Rc`-то —
+        // `Ref` не може да живее по-дълго от `Rc`-то, което го държи).
         for scope in self.scopes.iter().rev() {
-            if let Some(v) = scope.get(&key) {
-                return Some(v);
+            if let Some(slot) = scope.get(&key) {
+                return Some(slot.borrow());
             }
         }
         None
     }
 
-    /// Вземи стойност или Empty, ако липсва (VBA default за undeclared —
+    /// Копие на стойността или Empty, ако липсва (VBA default за undeclared —
     /// ако `Option Explicit` липсва).
     pub fn get_or_empty(&self, name: &str) -> VbaValue {
-        self.get(name).cloned().unwrap_or(VbaValue::Empty)
+        self.get(name).map(|v| v.clone()).unwrap_or(VbaValue::Empty)
+    }
+
+    /// Копие на стойността (клониран `VbaValue`), ако променливата съществува.
+    ///
+    /// Почти навсякъде в интерпретатора е нужно точно това — затова е
+    /// отделен метод, за да не се пише `.cloned()` на `Ref`.
+    pub fn value(&self, name: &str) -> Option<VbaValue> {
+        self.get(name).map(|v| v.clone())
     }
 }
 
@@ -75,24 +128,41 @@ pub struct Procedure {
 #[derive(Debug, Default)]
 pub struct ProcedureTable {
     map: HashMap<String, Procedure>,
+    /// Имена, декларирани **повече от веднъж** (Excel: `Ambiguous name
+    /// detected` — compile error). Пазим първото и последното, за да може
+    /// съобщението да е конкретно.
+    ///
+    /// Преди `add` презаписваше тихо: два `Public Function Total()` в един
+    /// файл даваха резултата на втория, без грешка и без lint предупреждение.
+    /// Реален ефект: след конкатенация два модула с по един `RunAll()` —
+    /// CSV тестовете **не се изпълниха изобщо** и отчетът показа успех.
+    pub duplicates: Vec<String>,
 }
 
 impl ProcedureTable {
     pub fn new() -> Self {
         ProcedureTable {
             map: HashMap::new(),
+            duplicates: Vec::new(),
         }
     }
 
     pub fn add(&mut self, def: ProcedureDef) {
         let key = def.name.to_lowercase();
+        if self.map.contains_key(&key) {
+            self.duplicates.push(def.name.clone());
+        }
         self.map.insert(key, Procedure { def });
     }
 
     /// Регистрира процедура с **квалифициран** ключ (напр. `clsCounter.Get`),
     /// за да не се смесват методите на различни класове.
     pub fn add_qualified(&mut self, key: &str, def: ProcedureDef) {
-        self.map.insert(key.to_lowercase(), Procedure { def });
+        let key = key.to_lowercase();
+        if self.map.contains_key(&key) {
+            self.duplicates.push(def.name.clone());
+        }
+        self.map.insert(key, Procedure { def });
     }
 
     pub fn get(&self, name: &str) -> Option<&Procedure> {

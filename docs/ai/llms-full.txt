@@ -12,12 +12,12 @@ Source: https://github.com/bained/vba-emulator
 
 
 <!-- ===== docs/ai/llms.txt ===== -->
-# vba-emulator 1.0.1
+# vba-emulator 1.0.2
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 575 tests, 103 built-in functions, 127 constants,
-> 11 lint rules. MIT licensed.
+> without opening Excel. 601 tests, 103 built-in functions, 127 constants,
+> 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
 content. Fetch only the files you need.
@@ -65,6 +65,20 @@ against the emulator and against real Excel.
   they raise `Err 6`, exactly like Excel. (Added in 1.0.1.)
 - `CBool("False")` is `False`; `CBool("abc")` raises `Err 13`.
 - `Sqr(-1)` and `Log(0)` raise `Err 5`.
+- **`ByRef` is real** (since 1.0.2): a parameter without a modifier is a
+  reference, so `Sub AddOne(x As Long): x = x + 1` changes the caller's
+  variable. The write goes back to a plain variable, an array element
+  (`a(2)`) and a class field (`obj.Prop`, through `Property Let`).
+  `ByVal` and expressions (`AddOne n + 1`) stay copies — as in Excel.
+- **Classes work** (since 1.0.2): `Set x = New MyClass` and
+  `Dim x As New MyClass` (lazy — created on first use). A class method may
+  call functions from standard modules: one project, one namespace.
+- **One project, several modules** (since 1.0.2):
+  `vba-emulator modFx.bas CostBook.cls main.bas` or `--project src/`.
+- **Duplicate procedure names are a compile error** (since 1.0.2):
+  `Ambiguous name detected`, exactly as Excel. `--lint` reports `L12`.
+- **`Input$(n, #f)`** reads n characters from an open file; with `LOF(f)`
+  it is the way to read a whole CSV into one string.
 - There is NO `Application.*`, `Range`, `Worksheet`, `Workbook`,
   `UserForm`, or Excel object model. See limits.md.
 
@@ -83,14 +97,14 @@ vba-emulator --lint hello.vba     # check only, no execution
 - [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
 - [Sandbox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `%TEMP%\vba_sandbox` by default; `--sandbox off`, `Err 52` escape
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `--allow-shell` is **off** by default; `Shell` vs `ShellWait`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L11, the errors Excel would give
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L12, the errors Excel would give
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Collection, Dictionary, class modules
 - [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
 - [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
-- [Fidelity fixes in 1.0.1](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — 7 behaviours aligned with Excel
+- [Fidelity fixes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — every behaviour realigned with Excel, with the measurement
 - [Sandbox modes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `--sandbox off`, file access
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `Shell`, `ShellWait`, `--allow-shell`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L11
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L12
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Dictionary, Collection, class modules
 
 ### Syntax
@@ -144,7 +158,7 @@ Misc (7): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs
 | Know which flag to pass | `02-cli.md` |
 | Read/write a real file on disk | `03-sandbox.md` |
 | Run an external program | `04-shell.md` — needs `--allow-shell` |
-| Fix a lint error | `05-lint.md` — L1–L11 |
+| Fix a lint error | `05-lint.md` — L1–L12 |
 | Use a Collection / Dictionary / class | `06-objects.md` |
 | Read a folder / check a file exists | `builtins/files/_all.md` |
 | "Why is `FileLen` 0 / `GetAttr` 32?" | `builtins/files/filelen.md`, `getattr.md` |
@@ -317,7 +331,7 @@ this tool tests.
 |---|---|
 | Built-in functions | 81 pure + 19 stateful (file/env/process/UI) |
 | Constants | 110 (`vb*`, `xl*`) with exact Excel values |
-| Lint rules | 11 (L1-L11), each mirroring an Excel compile error |
+| Lint rules | 12 (L1-L12), each mirroring an Excel compile error |
 | Tests | 417 |
 | Dependencies | **zero** — no crates at all |
 | Binary size | ~590 KB (Windows release) |
@@ -472,27 +486,34 @@ See [03-sandbox.md](03-sandbox.md).
 # CLI reference
 
 ```
-vba-emulator [options] <file.vba> [procedure]
-vba-emulator --lint [--strict] <file.vba>
+vba-emulator [options] <file.bas|file.cls>... [procedure [args...]]
+vba-emulator --project <dir> [procedure [args...]]
+vba-emulator --lint [--strict] <file...>
 ```
 
-The first positional argument is the VBA source file. The optional
-second one is the procedure to run — it defaults to `Main`.
+The first positional argument is the VBA source file. **Any further
+argument that is an existing file** is loaded as another module of the
+same project (`Attribute VB_Name` decides where one module ends and the
+next begins). After the files, the next word is the procedure to run
+(default `Main`), and everything after it is passed to that procedure as
+`String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.1`.
+Verified behaviour of `vba-emulator 1.0.2`.
 
 ## Options
 
 | Flag | Effect |
 |---|---|
-| `--lint` | Parse and check only. **Never executes.** |
+| `--lint` | Parse and check only. **Never executes.** Accepts **several** files. |
 | `--strict` | With `--lint`: also exit 1 on warnings (not just errors). |
 | `--sandbox` | Confine file I/O to `%TEMP%\vba_sandbox` (this is the default). |
 | `--sandbox <dir>` | Confine file I/O to `<dir>`. |
 | `--sandbox off` | Full file system access. Accepts `none` too. |
 | `--sandbox=<value>` | Same, as one token. |
+| `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
+| `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.1` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.2` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -500,6 +521,31 @@ grant process execution; `--sandbox off` alone still leaves `Shell`
 inert (it returns `0` and starts nothing).
 
 Unknown options are an error (`unknown option: --foo`, exit 2).
+
+## Several modules — like one VBAProject
+
+```bash
+vba-emulator src/modFx.bas src/CostBook.cls src/main.bas Main
+vba-emulator --project src/                 # every .bas/.cls in src/
+```
+
+A `.cls` file (one that starts with `VERSION 1.0 CLASS`) becomes a **class
+module**: `New CostBook` works, and its methods may call functions from the
+`.bas` modules — exactly as inside Excel, where the whole project is one
+unit. A file without `Attribute VB_Name` is loaded as a single standalone
+module, so old single-file tests keep working.
+
+## Procedure argument with its own arguments
+
+```bash
+$ vba-emulator tests.bas RunGroup csv 2024
+a=csv b=2024
+```
+
+Each trailing argument arrives as a `String` (VBA has no CLI convention,
+so this mirrors `Application.Run "Proc", "csv", "2024"`). This removes the
+old `too many arguments` limitation and the need for one entry point per
+test group.
 
 ## Running
 
@@ -914,13 +960,14 @@ Only a command line that cannot be started at all raises `Err 53`.
 
 
 <!-- ===== docs/ai/05-lint.md ===== -->
-# Linter — L1 to L11
+# Linter — L1 to L12
 
 > `--lint` reports errors a **real Excel** would raise, without running
-> anything. 11 rules. Safe on untrusted code.
+> anything. 12 rules. Safe on untrusted code.
 
 ```
 vba-emulator --lint file.vba
+vba-emulator --lint a.bas b.cls           # each file, one report
 vba-emulator --lint --strict file.vba     # warnings fail too
 ```
 
@@ -962,9 +1009,17 @@ stderr unless the file cannot be read.
 | **L9** | Error | `Print #f, a, b` — a **comma** between file-print arguments | **COMPILE ERROR** — unlike `Debug.Print`, `Print #` accepts only `;` |
 | **L10** | Error | `Print #f` with **no** arguments | **COMPILE ERROR** — use `Print #f, ""` for a blank line |
 | **L11** | Error | `Len(<numeric literal>)` | **COMPILE ERROR** — `Len` takes `String` or `Variant` |
+| **L12** | Error | The **same procedure name twice** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
 
 **Only L7 is a warning.** Every other rule is something Excel would
 refuse or fail on, which is why `--lint` exits `1` for them.
+
+⚠️ **Several files at once.** `vba-emulator --lint a.bas b.cls` checks
+each file and prints `== <file> ==` headers with `<file>: ` prefixes on
+every issue. Duplicate procedure names are reported **only** between the
+files of one project (a file with `Attribute VB_Name` / `VERSION 1.0
+CLASS` is a module; two independent `.vba` test files each with `Sub
+Main` are not a project and are not flagged).
 
 ⚠️ **Some messages are bilingual.** L3, L5, L8, L9 and L10 carry their
 explanation partly in Bulgarian (they were written against measured Excel
@@ -1352,7 +1407,10 @@ QuickSort ks, LBound(ks), UBound(ks)
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.1`.
+> Every claim below is verified against `vba-emulator 1.0.2`.
+>
+> §5b lists what used to be broken and now **works** — read that too,
+> otherwise you will avoid features that are fine.
 
 If a feature is in this file, do not use it. Write the VBA without it,
 or tell the user the code must be adapted before it goes into Excel.
@@ -1500,6 +1558,30 @@ manual character loop.
 `Hex`/`Oct` now exist, `Val` parses `&H`/`&O`, `CInt`/`CLng`/`CByte`
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
+
+## 5b. No longer limits — fixed in v1.0.2
+
+These were **silent** wrong answers before v1.0.2 (a report printed `0`
+with no error). They now match Excel, so **do use them**:
+
+| Feature | Before v1.0.2 | Now |
+|---|---|---|
+| `ByRef` parameter, whole variable (`b = n`, `s = tmp`) | caller kept the old value — **silently** | ✅ reaches the caller |
+| `ReDim v(5)` on a `ByRef` Variant parameter | caller's array vanished (`IsArray` → `False`) | ✅ resizes the caller's array |
+| `ByRef` on an array element (`AddOne a(2)`) | element unchanged | ✅ |
+| `ByRef` on a class field (`AddOne c.Total`) | field unchanged | ✅ calls `Property Let` |
+| `Set x = New MyClass` | `unsupported type (expected Collection/Dictionary)` | ✅ creates the instance |
+| `Dim x As New MyClass` | `member_call on a non-object` | ✅ lazy instance on first use |
+| class method calling a **module** function | `member_call on a non-object` | ✅ (one project, like Excel) |
+| `Input$(n, #f)` / `Input(n, #f)` | `unknown procedure: Input$` | ✅ reads n characters |
+| duplicate procedure names | last one won — **silently** | ✅ `Ambiguous name detected` (lint L12 too) |
+| `Debug.Print` lines before a runtime error | lost by the CLI | ✅ printed before the error |
+| several `.bas`/`.cls` files | one file only; concat by hand | ✅ `vba-emulator a.bas b.cls main.bas` or `--project dir/` |
+| procedure argument on the CLI | `too many arguments` | ✅ `vba-emulator file.bas Proc arg1 arg2` |
+
+⚠️ **What `ByRef` does NOT reach**: a `ByVal` parameter (a copy, by design)
+and an **expression** such as `AddOne n + 1` — there is no variable to
+write back to, exactly as in Excel.
 
 ## 6. Absent entirely
 
@@ -3676,7 +3758,7 @@ against an infinite loop hanging a test run.
 | `name args` | bare call, **no parentheses** |
 | `Exit Sub` / `Exit Function` | |
 
-Parameter modifiers: `ByVal`, `ByRef` (default), `Optional x = default`,
+Parameter modifiers: `ByVal`, `ByRef` (the default), `Optional x = default`,
 `ParamArray a()`, `Public`, `Private`, `Static`.
 
 ```vba
@@ -3695,9 +3777,30 @@ Sub Main()
 End Sub
 ```
 
-⚠️ **`ByRef` for the whole variable does not work** — `arr = tmpArr`
-inside a procedure does not reach the caller. Mutating an element
-(`arr(2) = 99`) does. See `HANDOVER.md`.
+✅ **`ByRef` has real reference semantics** (since v1.0.2) — every write
+reaches the caller, exactly as in Excel:
+
+```vba
+Sub Fill(ByRef v As Variant)
+    ReDim v(5)          ' the caller's array is resized
+    v(0) = "a"
+End Sub
+
+Sub AddOne(ByRef n As Long)
+    n = n + 1           ' the caller sees n + 1
+End Sub
+```
+
+| Argument form | Reach back to the caller |
+|---|---|
+| `AddLot book, 10` (variable) | ✅ |
+| `AddOne a(2)` (array element) | ✅ |
+| `AddOne c.Total` (class field) | ✅ through `Property Let` if one exists |
+| `ByVal x` | ❌ (a copy — as intended) |
+| `AddOne n + 1` (expression) | ❌ (nothing to write back to) |
+
+⚠️ **`Dim x As New Cls` is lazy** — the object is created on the first use
+of `x`, not on the `Dim` line (Excel does the same).
 
 ## Output
 
@@ -4843,17 +4946,26 @@ The natural VBA version mutates in place:
 
 ```vba
 Sub SortArr(ByRef arr As Variant)
-    arr = tmpArr        ' ← in the emulator this stays LOCAL
+    arr = tmpArr        ' the caller sees the new array (Excel semantics)
 End Sub
 ```
 
-⚠️ **`ByRef` works for mutating elements** (`arr(2) = 99` is visible to
-the caller) but **not for reassigning the whole variable**. The array is
-an `Rc<RefCell<…>>`, so element writes go through the shared cell; the
-assignment `arr = tmpArr` rebinds the *local* name.
+✅ **`ByRef` works in both directions** — since v1.0.2:
 
-Hence: `a = SortByColumn(a, 2)`. It is also better style — the caller
-can keep both orders:
+| Form | Caller sees it |
+|---|---|
+| `arr(2) = 99` (element) | ✅ always worked (shared `Rc`) |
+| `arr = tmpArr` (whole variable) | ✅ since v1.0.2 |
+| `ReDim arr(5)` | ✅ since v1.0.2 |
+| `obj.Field` as `ByRef` argument | ✅ since v1.0.2 (`Property Let` is called) |
+
+The parameter now receives the **same slot** (`Rc<RefCell<VbaValue>>`) as
+the caller's variable, so any write reaches the caller — exactly as in
+Excel. A `ByVal` parameter (or a non-variable argument such as
+`arr(2) + 1`) still gets a copy.
+
+Still, `a = SortByColumn(a, 2)` is shown here because it is better style —
+the caller can keep both orders:
 
 ```vba
 Dim byName As Variant, byAge As Variant

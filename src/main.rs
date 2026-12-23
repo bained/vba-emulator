@@ -1,9 +1,11 @@
 //! CLI entry point for vba-emulator.
 //!
 //! Usage:
-//!   vba-emulator <file.vba> [procedure]     — run (`Main` by default)
-//!   vba-emulator --lint <file.vba>          — CHECK ONLY (no execution)
-//!   vba-emulator --lint --strict <file.vba> — check; exit 1 on warnings too
+//!   vba-emulator <file.vba> [procedure [args...]]  — run (`Main` by default)
+//!   vba-emulator a.bas b.cls main.bas              — several modules, one project
+//!   vba-emulator --project <dir> [procedure]       — every .bas/.cls in <dir>
+//!   vba-emulator --lint <file...>                  — CHECK ONLY (no execution)
+//!   vba-emulator --lint --strict <file...>         — check; exit 1 on warnings
 //!
 //! File system access:
 //!   --sandbox               default — all file I/O is confined to
@@ -22,10 +24,11 @@
 //!   cargo run -- examples/01-basics/hello.vba Compute
 //!   cargo run -- --lint examples/01-basics/hello.vba
 //!   cargo run -- --sandbox off app.vba Main
+//!   cargo run -- --sandbox off src/modRates.bas src/modFifo.bas tests.bas RunAll
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use vba_emulator::Interp;
@@ -51,8 +54,19 @@ impl Default for Sandbox {
 
 /// Резултат от парсването на аргументите.
 struct Args {
-    file: String,
+    /// Един или повече `.bas`/`.cls` файлове. Вторият и следващите се зареждат
+    /// като **други модули на същия проект** (`Interp::load_project`) — както
+    /// в Excel един VBAProject може да има много модули. Без това всеки
+    /// `.cls` трябваше да се конкатенира на ръка и класовете не можеха да
+    /// викат модулни функции.
+    files: Vec<String>,
     procedure: String,
+    /// Аргументи, подавани на процедурата като низове.
+    ///
+    /// CLI няма VBA еквивалент (в Excel `Application.Run "Proc", "a", 1`),
+    /// затова семантиката е най-простата полезна: всеки аргумент става
+    /// `String` и се подава позиционно.
+    proc_args: Vec<String>,
     sandbox: Sandbox,
     /// `--allow-shell`: `Shell`/`ShellWait` може да стартира процеси.
     ///
@@ -77,8 +91,14 @@ fn parse_sandbox_value(v: &str) -> Result<Sandbox, String> {
 fn print_usage() {
     eprintln!("vba-emulator {}", env!("CARGO_PKG_VERSION"));
     eprintln!();
-    eprintln!("Usage: vba-emulator [options] <file.vba> [procedure]");
-    eprintln!("       vba-emulator --lint [--strict] <file.vba>    (check only)");
+    eprintln!("Usage: vba-emulator [options] <file.bas|file.cls>... [procedure [args...]]");
+    eprintln!("       vba-emulator --project <dir> [procedure [args...]]");
+    eprintln!("       vba-emulator --lint [--strict] <file...>    (check only)");
+    eprintln!();
+    eprintln!("Modules:");
+    eprintln!("  Every file after the first is a SEPARATE module of the same project");
+    eprintln!("  (like a VBAProject in Excel). Each may start with");
+    eprintln!("  `Attribute VB_Name = \"...\"`; `.cls` files are class modules.");
     eprintln!();
     eprintln!("File system:");
     eprintln!("  --sandbox           confine file I/O to %TEMP%\\vba_sandbox (default)");
@@ -105,11 +125,22 @@ fn print_version() {
 ///   `--sandbox off`        (следващ аргумент)
 ///   `--sandbox <dir>`      (следващ аргумент)
 ///   `--sandbox=off` / `--sandbox=<dir>` (един токен)
+///
+/// **Позиционните аргументи** (B09/B10):
+///   * `--lint` → всички са файлове за проверка;
+///   * иначе → първият е файл, следващите **докато съществуват като файл**
+///     са допълнителни модули на проекта, а после: процедура + нейните
+///     аргументи. Така `file.vba RunCsv extra` (процедура с аргумент) работи
+///     И `a.bas b.bas main.bas RunAll x y` също.
+///
+/// Първият позиционен аргумент винаги е файл — това е и проверката, че
+/// потребителят не е сбъркал реда на флаговете.
 fn parse_args(raw: &[String]) -> Result<Args, String> {
     let mut sandbox = Sandbox::default();
     let mut allow_shell = false;
     let mut lint = false;
     let mut strict = false;
+    let mut project_dir: Option<String> = None;
     let mut positional: Vec<String> = Vec::new();
 
     let mut i = 0;
@@ -119,6 +150,13 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
             "--lint" => lint = true,
             "--strict" => strict = true,
             "--allow-shell" => allow_shell = true,
+            "--project" => {
+                let Some(next) = raw.get(i + 1) else {
+                    return Err("--project needs a directory".to_string());
+                };
+                project_dir = Some(next.clone());
+                i += 1; // консумираме стойността
+            }
             "--sandbox" => {
                 let Some(next) = raw.get(i + 1) else {
                     return Err("--sandbox needs a value: off or <dir>".to_string());
@@ -130,6 +168,13 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
                 let v = a.strip_prefix("--sandbox=").unwrap_or("");
                 sandbox = parse_sandbox_value(v)?;
             }
+            _ if a.starts_with("--project=") => {
+                let v = a.strip_prefix("--project=").unwrap_or("");
+                if v.trim().is_empty() {
+                    return Err("--project needs a directory".to_string());
+                }
+                project_dir = Some(v.to_string());
+            }
             _ if a.starts_with("--") => {
                 return Err(format!("unknown option: {}", a));
             }
@@ -138,23 +183,72 @@ fn parse_args(raw: &[String]) -> Result<Args, String> {
         i += 1;
     }
 
-    let Some(file) = positional.first().cloned() else {
-        return Err("missing <file.vba>".to_string());
+    // `--project <dir>` → всички .bas/.cls файлове в папката (сортирани).
+    let files: Vec<String> = if let Some(dir) = &project_dir {
+        if !positional.is_empty() {
+            return Err("--project cannot be combined with file arguments".to_string());
+        }
+        let mut found: Vec<String> = Vec::new();
+        let rd = fs::read_dir(dir).map_err(|e| format!("--project {}: {}", dir, e))?;
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let ext = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if ext == "bas" || ext == "cls" {
+                found.push(p.to_string_lossy().to_string());
+            }
+        }
+        found.sort();
+        if found.is_empty() {
+            return Err(format!("--project {}: no .bas/.cls files found", dir));
+        }
+        found
+    } else {
+        positional.clone()
     };
-    if positional.len() > 2 {
-        return Err(format!(
-            "too many arguments: expected <file.vba> [procedure], got {}",
-            positional.len()
-        ));
+
+    if files.is_empty() {
+        return Err("missing <file.vba>".to_string());
     }
-    let procedure = positional
-        .get(1)
-        .cloned()
-        .unwrap_or_else(|| "Main".to_string());
+
+    if lint {
+        // `--lint` приема много файлове — всеки независимо.
+        return Ok(Args {
+            files,
+            procedure: "Main".to_string(),
+            proc_args: Vec::new(),
+            sandbox,
+            allow_shell,
+            lint,
+            strict,
+        });
+    }
+
+    // Първият позиционен аргумент е файлът; следващите — модули, докато
+    // съществуват като файлове. Останалото е процедура + аргументи.
+    //
+    // `--project`: всички намерени файлове са модули; процедурата идва след
+    // името ѝ (`--project dir/ RunAll x`) или е `Main` по подразбиране.
+    let mut n_files = 1;
+    if project_dir.is_none() {
+        while n_files < files.len() && Path::new(&files[n_files]).is_file() {
+            n_files += 1;
+        }
+    } else {
+        n_files = files.len();
+    }
+    let files = files[..n_files].to_vec();
+    let rest: Vec<String> = positional.iter().skip(n_files).cloned().collect();
+    let procedure = rest.first().cloned().unwrap_or_else(|| "Main".to_string());
+    let proc_args: Vec<String> = rest.iter().skip(1).cloned().collect();
 
     Ok(Args {
-        file,
+        files,
         procedure,
+        proc_args,
         sandbox,
         allow_shell,
         lint,
@@ -187,16 +281,30 @@ fn main() -> ExitCode {
     };
 
     if args.lint {
-        return lint_file(&args.file, args.strict);
+        return lint_files(&args.files, args.strict);
     }
 
-    let src = match fs::read_to_string(&args.file) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Cannot read {}: {}", args.file, e);
-            return ExitCode::from(1);
+    // Всички файлове се четат и залепват в един проект, после се разделят по
+    // `Attribute VB_Name` (`Interp::load_project`). Така `.cls` модулът
+    // остава клас, а `.bas` модулите стават глобални — както в Excel.
+    let mut project = String::new();
+    for f in &args.files {
+        let src = match fs::read_to_string(f) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Cannot read {}: {}", f, e);
+                return ExitCode::from(1);
+            }
+        };
+        if !project.is_empty() && !project.ends_with('\n') {
+            project.push('\n');
         }
-    };
+        project.push_str(&src);
+        if !project.ends_with('\n') {
+            project.push('\n');
+        }
+    }
+    let first = &args.files[0];
 
     // Двете конструкции се различават само по таблицата с файлове.
     let mut interp = match &args.sandbox {
@@ -207,7 +315,7 @@ fn main() -> ExitCode {
             // за да работи `Open "data.txt"` спрямо нея — както в Excel, където
             // `CurDir` е папката на workbook-а. Това е най-малко изненадващото
             // поведение за самостоятелно приложение.
-            let dir = PathBuf::from(&args.file)
+            let dir = PathBuf::from(first)
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .map(|p| p.to_path_buf())
@@ -226,15 +334,38 @@ fn main() -> ExitCode {
         interp = interp.allow_shell();
     }
 
-    if let Err(e) = interp.load(&src) {
+    if let Err(e) = interp.load_project(&project) {
         eprintln!("Parse error: {}", e);
         return ExitCode::from(1);
     }
-    match interp.call(&args.procedure, &[]) {
+    // Аргументите от CLI стават низове (VBA `Application.Run` приема Variant).
+    let call_args: Vec<vba_emulator::value::VbaValue> = args
+        .proc_args
+        .iter()
+        .map(|s| vba_emulator::value::VbaValue::Str(s.clone()))
+        .collect();
+    let result = interp.call(&args.procedure, &call_args);
+
+    // ------------------------------------------------------------------
+    // `Debug.Print` изходът се показва ВИНАГИ — и когато е имало грешка.
+    // ------------------------------------------------------------------
+    //
+    // Excel: Immediate window пази всичко отпечатано до грешката. Преди
+    // тук редовете се печатаха само при успех, значи при грешка цялата
+    // диагностика изчезваше (`line 1`, `line 2` → само „division by zero“).
+    for line in interp.output.borrow().lines.iter() {
+        println!("{}", line);
+    }
+    // Последният „отворен“ ред (`Debug.Print "x";` без нов ред).
+    {
+        let pending = std::mem::take(&mut interp.output.borrow_mut().pending);
+        if !pending.is_empty() {
+            println!("{}", pending);
+        }
+    }
+
+    match result {
         Ok(ret) => {
-            for line in interp.output.borrow().lines.iter() {
-                println!("{}", line);
-            }
             // If the procedure is a `Function` and returns a value, print it.
             // This makes `RunProbe() As String` emit its result on stdout, so the
             // output can be diffed directly against real Excel.
@@ -258,60 +389,163 @@ fn main() -> ExitCode {
     }
 }
 
-/// `--lint`: parse the file and run every rule from `lint`.
+/// `--lint`: parse the files and run every rule from `lint`.
 ///
-/// Output: one line per issue. Exit code:
+/// Exit code:
 /// - `0` — no errors (warnings are allowed);
 /// - `1` — there is an `ERROR` (Excel would refuse it) or, with `--strict`,
-///   also a warning.
-fn lint_file(file: &str, strict: bool) -> ExitCode {
-    let src = match fs::read_to_string(file) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Cannot read {}: {}", file, e);
-            return ExitCode::from(2);
-        }
-    };
-    // ── 1. TEXT-level checks (they work even when parsing fails) ───────
-    // L3/L9/L10 make the parser fail, so they must be caught BEFORE it, to
-    // report the precise rule instead of a generic parse error.
-    let mut issues = vba_emulator::lint::lint_source(&src);
+///   also a warning;
+/// - `2` — a file cannot be read.
+///
+/// **Няколко файла** (`--lint a.bas b.cls`) се проверяват независимо, в
+/// реда на аргументите. Всяка грешка се предхожда от името на файла, за да
+/// се вижда кой модул е проблемът (`<file>: ERROR L2 (line 5): …`). Ако
+/// файловете са `.bas`/`.cls` от един проект, **дублираните имена на
+/// процедури между тях** се отчитат като грешка (Excel: `Ambiguous name
+/// detected`) — линтър върху един файл не може да ги види.
+fn lint_files(files: &[String], strict: bool) -> ExitCode {
+    let mut any_err = false;
+    let mut any_issue = false;
+    // (file, proc name lowercase, original) — за проверка на дубликати.
+    let mut seen: Vec<(String, String, String)> = Vec::new();
+    let mut dup_reported = false;
 
-    // ── 2. Parse ──────────────────────────────────────────────────────
-    let module = match vba_emulator::parser::parse(&src) {
-        Ok(m) => m,
-        Err(e) => {
-            if issues.is_empty() {
-                println!("ERROR PARSE: {}", e);
-                return ExitCode::from(1);
+    for file in files {
+        if files.len() > 1 {
+            println!("== {} ==", file);
+        }
+        let src = match fs::read_to_string(file) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("Cannot read {}: {}", file, e);
+                return ExitCode::from(2);
             }
-            // Text rules found something — show them plus the parse error.
-            for issue in &issues {
+        };
+        let (issues, module) = lint_one(&src);
+        if !issues.is_empty() {
+            any_issue = true;
+        }
+        if vba_emulator::lint::has_errors(&issues) {
+            any_err = true;
+        }
+        for issue in &issues {
+            if files.len() > 1 {
+                println!("{}: {}", file, issue);
+            } else {
                 println!("{}", issue);
             }
-            println!("ERROR PARSE: {}", e);
-            return ExitCode::from(1);
         }
-    };
 
-    // ── 3. AST-based checks ───────────────────────────────────────────
-    issues.extend(vba_emulator::lint::lint(&module, &src));
-    if let Some(w) = vba_emulator::lint::missing_option_explicit(&module, &src) {
-        issues.push(w);
-    }
-    issues.sort_by(|a, b| a.line.cmp(&b.line).then(a.code.cmp(&b.code)));
-    issues.dedup_by(|a, b| a.code == b.code && a.line == b.line);
-    if issues.is_empty() {
-        println!("OK: no issues found");
-    } else {
-        for issue in &issues {
-            println!("{}", issue);
+        // Дубликати на процедури между модулите на един проект.
+        //
+        // ⚠️ Само когато файловете наистина са части от **един** проект.
+        // Два независими `.vba` файла (r02 и r06 в тестовете) и двата имат
+        // `Sub Main` — това не е грешка, защото се пускат поотделно.
+        // Проектът се разпознава по `Attribute VB_Name` / `VERSION 1.0 CLASS`
+        // — значи файл с такъв ред е модул, а без такъв — самостоятелна
+        // програма.
+        let is_project = files.iter().any(|f| {
+            fs::read_to_string(f)
+                .map(|s| {
+                    let l = s.to_lowercase();
+                    l.contains("attribute vb_name") || l.contains("version 1.0 class")
+                })
+                .unwrap_or(false)
+        });
+        if let (Some(module), true) = (module, is_project) {
+            for p in &module.procedures {
+                let lower = p.name.to_lowercase();
+                if p.name == vba_emulator::parser::MODULE_FIELD_MARKER {
+                    continue;
+                }
+                if let Some((other_file, _, _)) = seen.iter().find(|(_, l, _)| *l == lower) {
+                    println!(
+                        "ERROR L12: `{}` is declared in both `{}` and `{}` - \
+                         Excel says \"Ambiguous name detected\". Rename one of them.",
+                        p.name, other_file, file
+                    );
+                    any_err = true;
+                    dup_reported = true;
+                } else {
+                    seen.push((file.clone(), lower, p.name.clone()));
+                }
+            }
+        } else if !dup_reported {
+            // Parse error → не можем да сравним имената; това е нормално.
+        }
+        if files.len() > 1 {
+            println!();
         }
     }
-    let has_err = vba_emulator::lint::has_errors(&issues);
-    if has_err || (strict && !issues.is_empty()) {
+
+    let _ = any_issue;
+    if any_err || (strict && any_issue) {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Една проверка: текстови правила + parse + AST правила. `None` при parse
+/// грешка (тогава грешката вече е отпечатана като issue).
+fn lint_one(
+    src: &str,
+) -> (
+    Vec<vba_emulator::lint::Issue>,
+    Option<vba_emulator::ast::Module>,
+) {
+    // ── 1. TEXT-level checks (they work even when parsing fails) ───────
+    // L3/L9/L10 make the parser fail, so they must be caught BEFORE it, to
+    // report the precise rule instead of a generic parse error.
+    let mut issues = vba_emulator::lint::lint_source(src);
+
+    // ── 2. Parse ──────────────────────────────────────────────────────
+    let module = match vba_emulator::parser::parse(src) {
+        Ok(m) => m,
+        Err(e) => {
+            issues.push(vba_emulator::lint::Issue {
+                code: "PARSE",
+                severity: vba_emulator::lint::Severity::Error,
+                line: 0,
+                message: format!("{}", e),
+            });
+            issues.sort_by(|a, b| a.line.cmp(&b.line).then(a.code.cmp(&b.code)));
+            return (issues, None);
+        }
+    };
+
+    // ── 3. AST-based checks ───────────────────────────────────────────
+    issues.extend(vba_emulator::lint::lint(&module, src));
+    if let Some(w) = vba_emulator::lint::missing_option_explicit(&module, src) {
+        issues.push(w);
+    }
+    // ── 4. Дублирани процедури в СЪЩИЯ модул ──────────────────────────
+    //
+    // Excel: `Ambiguous name detected` (compile error). Преди `lint` не
+    // виждаше такова нещо, а интерпретаторът тихо ползваше **последната**
+    // дефиниция — `r11` (`212`, макар файлът да е `474`) печаташе `second`.
+    let mut seen_in_file: Vec<String> = Vec::new();
+    for p in &module.procedures {
+        if p.name == vba_emulator::parser::MODULE_FIELD_MARKER {
+            continue;
+        }
+        let lower = p.name.to_lowercase();
+        if seen_in_file.contains(&lower) {
+            issues.push(vba_emulator::lint::Issue {
+                code: "L12",
+                severity: vba_emulator::lint::Severity::Error,
+                line: 0,
+                message: format!(
+                    "`{}` is declared more than once in this module - \
+                     Excel says \"Ambiguous name detected\". Rename one of them.",
+                    p.name
+                ),
+            });
+        } else {
+            seen_in_file.push(lower);
+        }
+    }
+    issues.sort_by(|a, b| a.line.cmp(&b.line).then(a.code.cmp(&b.code)));
+    issues.dedup_by(|a, b| a.code == b.code && a.line == b.line && a.message == b.message);
+    (issues, Some(module))
 }

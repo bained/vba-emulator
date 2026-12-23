@@ -362,6 +362,14 @@ pub struct Decl {
     pub dynamic: bool,
     /// `Dim x As Long` без инициализатор се инициализира по подразбиране.
     pub init: Option<Expr>,
+    /// `Dim x As New <Клас>` — VBA създава инстанцията **при първо ползване**
+    /// (lazy). Без флага `type_name` се губеше (`New` е ключова дума), значи
+    /// `Dim c As New CostBook` даваше `c = Empty` и `c.Lot` гърмеше с
+    /// `member_call on a non-object`.
+    ///
+    /// Изпълнението: `Stmt::Dim` не създава обект веднага; първият достъп
+    /// до името (`Expr::Var`) го създава (`Interp::autonew`).
+    pub as_new: bool,
 }
 
 /// Потребителски тип (`Type Point ... End Type`) — VBA UDT.
@@ -436,6 +444,16 @@ pub struct ProcedureDef {
     /// `None` за позиции без default. Пази се като `Expr` (изразът от
     /// декларацията) и се оценява при всяко извикване.
     pub param_defaults: Vec<Option<Expr>>,
+    /// `true` за всеки параметър, който е **`ByRef`** (или без модификатор —
+    /// това е подразбиращото се в VBA).
+    ///
+    /// **Защо е нужно:** VBA подава `ByRef` параметрите по референция. Без
+    /// този флаг `Sub AddLot(ByRef b As Variant)` получаваше копие, записваше
+    /// в него и промяната **изчезваше без грешка** — тихо грешен резултат
+    /// (`qty=0` вместо `10`). Виж `Interp::bind_params`.
+    ///
+    /// Дължината е винаги `params.len()` (`true` = ByRef).
+    pub param_byref: Vec<bool>,
     pub kind: ProcedureKind,
     /// `true` ако е декларирана като `Public` (или без модификатор)
     pub is_public: bool,

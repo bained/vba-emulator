@@ -99,17 +99,26 @@ The natural VBA version mutates in place:
 
 ```vba
 Sub SortArr(ByRef arr As Variant)
-    arr = tmpArr        ' ← in the emulator this stays LOCAL
+    arr = tmpArr        ' the caller sees the new array (Excel semantics)
 End Sub
 ```
 
-⚠️ **`ByRef` works for mutating elements** (`arr(2) = 99` is visible to
-the caller) but **not for reassigning the whole variable**. The array is
-an `Rc<RefCell<…>>`, so element writes go through the shared cell; the
-assignment `arr = tmpArr` rebinds the *local* name.
+✅ **`ByRef` works in both directions** — since v1.0.2:
 
-Hence: `a = SortByColumn(a, 2)`. It is also better style — the caller
-can keep both orders:
+| Form | Caller sees it |
+|---|---|
+| `arr(2) = 99` (element) | ✅ always worked (shared `Rc`) |
+| `arr = tmpArr` (whole variable) | ✅ since v1.0.2 |
+| `ReDim arr(5)` | ✅ since v1.0.2 |
+| `obj.Field` as `ByRef` argument | ✅ since v1.0.2 (`Property Let` is called) |
+
+The parameter now receives the **same slot** (`Rc<RefCell<VbaValue>>`) as
+the caller's variable, so any write reaches the caller — exactly as in
+Excel. A `ByVal` parameter (or a non-variable argument such as
+`arr(2) + 1`) still gets a copy.
+
+Still, `a = SortByColumn(a, 2)` is shown here because it is better style —
+the caller can keep both orders:
 
 ```vba
 Dim byName As Variant, byAge As Variant

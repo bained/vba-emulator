@@ -1,10 +1,11 @@
-# Linter — L1 to L11
+# Linter — L1 to L12
 
 > `--lint` reports errors a **real Excel** would raise, without running
-> anything. 11 rules. Safe on untrusted code.
+> anything. 12 rules. Safe on untrusted code.
 
 ```
 vba-emulator --lint file.vba
+vba-emulator --lint a.bas b.cls           # each file, one report
 vba-emulator --lint --strict file.vba     # warnings fail too
 ```
 
@@ -46,9 +47,17 @@ stderr unless the file cannot be read.
 | **L9** | Error | `Print #f, a, b` — a **comma** between file-print arguments | **COMPILE ERROR** — unlike `Debug.Print`, `Print #` accepts only `;` |
 | **L10** | Error | `Print #f` with **no** arguments | **COMPILE ERROR** — use `Print #f, ""` for a blank line |
 | **L11** | Error | `Len(<numeric literal>)` | **COMPILE ERROR** — `Len` takes `String` or `Variant` |
+| **L12** | Error | The **same procedure name twice** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
 
 **Only L7 is a warning.** Every other rule is something Excel would
 refuse or fail on, which is why `--lint` exits `1` for them.
+
+⚠️ **Several files at once.** `vba-emulator --lint a.bas b.cls` checks
+each file and prints `== <file> ==` headers with `<file>: ` prefixes on
+every issue. Duplicate procedure names are reported **only** between the
+files of one project (a file with `Attribute VB_Name` / `VERSION 1.0
+CLASS` is a module; two independent `.vba` test files each with `Sub
+Main` are not a project and are not flagged).
 
 ⚠️ **Some messages are bilingual.** L3, L5, L8, L9 and L10 carry their
 explanation partly in Bulgarian (they were written against measured Excel
