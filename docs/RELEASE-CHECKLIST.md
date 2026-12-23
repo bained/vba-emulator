@@ -68,6 +68,20 @@ node scripts/_srv.js docs 8731 &
 ⚠️ **`curl` НЕ стига** — страницата е JS-приложение, `curl` вижда празен
 `<div>`. Само браузър показва какво вижда потребителят.
 
+⚠️ **След push изчакай GitHub Pages.** `Cache-Control: max-age=600` на
+`index.json` — до **10 минути** CDN-ът може да връща старо копие. Ако
+провериш веднага след push, виждаш старата версия и си мислиш, че
+поправката не е сработила (**точно това се случи при 1.0.3**). За да
+различиш „още не е deploy-нато“ от „сгрешен файл“:
+
+```bash
+curl -s  https://bained.github.io/vba-emulator/ai/index.json | grep version   # CDN
+curl -s  https://raw.githubusercontent.com/<owner>/<repo>/main/docs/ai/index.json | grep version  # repo
+curl -sI https://bained.github.io/vba-emulator/ai/index.json | grep -i last-modified
+```
+Ако двете версии се различават — чакай. Ако съвпадат, но браузърът показва
+друго — проблемът е в `index.html`.
+
 ## 5. Публикуване
 
 ```bash
