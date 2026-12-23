@@ -240,6 +240,28 @@ pub fn weekday_name_short(weekday1: i64) -> &'static str {
 ///
 /// `m` след час (`h`) се тълкува като минути, както в VBA (`h:mm`).
 pub fn format_date_serial(serial: f64, fmt: &str) -> String {
+    format_date_serial_checked(serial, fmt).unwrap_or_else(|| fmt.to_string())
+}
+
+/// Като [`format_date_serial`], но връща `None`, когато форматът няма
+/// **нито един** date/time токен.
+///
+/// Защо е нужно: `Format(45366, "yyyy-mm-dd")` в Excel дава дата, но
+/// `Format(45366, "#,##0.00")` дава число. Трябва да се реши по факт —
+/// има ли форматът токен — а не с евристика по букви. Преди тук имаше
+/// `looks_like_date_format`, който изискваше **двойни** букви (`dd`, `mm`),
+/// за да не хване `"Long Date"`; затова `Format(45366, "d")` и
+/// `Format(45366, "mm")` връщаха числото вместо дата.
+///
+/// Измерено в реален Excel 16.0:
+///
+/// | Формат | Excel |
+/// |---|---|
+/// | `Format(45366, "d")` | `15` |
+/// | `Format(45366, "mm")` | `03` |
+/// | `Format(45366, "yyyy-mm-dd")` | `2024-03-15` |
+/// | `Format(1234.5, "#,##0.00")` | `1,234.50` |
+pub fn format_date_serial_checked(serial: f64, fmt: &str) -> Option<String> {
     let p = parts_from_serial(serial);
     let has_ampm = fmt.to_uppercase().contains("AM/PM");
     let hour12 = if has_ampm {
@@ -256,10 +278,14 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
     let mut out = String::new();
     let mut i = 0;
     let mut seen_hour = false;
+    // `true` щом срещнем поне един date/time токен — от това зависи дали
+    // това е date формат.
+    let mut found_token = false;
     while i < chars.len() {
         let rest_lower: String = chars[i..].iter().collect::<String>().to_lowercase();
         if rest_lower.starts_with("am/pm") {
             out.push_str(if p.hour < 12 { "AM" } else { "PM" });
+            found_token = true;
             i += 5;
             continue;
         }
@@ -271,6 +297,7 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
         }
         let consumed = match c.to_ascii_lowercase() {
             'y' => {
+                found_token = true;
                 if run >= 4 {
                     out.push_str(&format!("{:04}", p.year));
                 } else {
@@ -279,6 +306,7 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
                 run
             }
             'm' => {
+                found_token = true;
                 // `mm`/`m` след час → минути; иначе месец.
                 if seen_hour && run <= 2 {
                     if run == 2 {
@@ -298,6 +326,7 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
                 run
             }
             'd' => {
+                found_token = true;
                 if run >= 4 {
                     out.push_str(weekday_name_full(weekday_sunday1(serial)));
                 } else if run == 3 {
@@ -310,6 +339,7 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
                 run
             }
             'h' => {
+                found_token = true;
                 if run >= 2 {
                     out.push_str(&format!("{:02}", hour12));
                 } else {
@@ -319,6 +349,7 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
                 run
             }
             'n' => {
+                found_token = true;
                 if run >= 2 {
                     out.push_str(&format!("{:02}", p.minute));
                 } else {
@@ -327,6 +358,7 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
                 run
             }
             's' => {
+                found_token = true;
                 if run >= 2 {
                     out.push_str(&format!("{:02}", p.second));
                 } else {
@@ -341,7 +373,11 @@ pub fn format_date_serial(serial: f64, fmt: &str) -> String {
         };
         i += consumed;
     }
-    out
+    if found_token {
+        Some(out)
+    } else {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------

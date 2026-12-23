@@ -58,6 +58,38 @@ Formats a number or date as a string.
 | `h` / `hh` | hour | `14` |
 | `n` / `nn` | **minute** (n, not m — m is month) | `5` / `05` |
 | `s` / `ss` | second | `9` / `09` |
+
+## A **number** with a date format is formatted as a date
+
+Excel does not care whether the value is `Date`-typed — it formats by the
+**format**, not by the type. Measured in Excel 16.0 (since v1.0.4):
+
+```vba
+Dim d As Date
+d = DateSerial(2024, 3, 15)
+
+Debug.Print Format$(d, "yyyy-mm-dd")        ' 2024-03-15   (Date)
+Debug.Print Format$(CDbl(d), "yyyy-mm-dd")  ' 2024-03-15   (Double!)
+Debug.Print Format$(45366, "yyyy-mm-dd")    ' 2024-03-15   (Long)
+Debug.Print Format$(45366, "d")             ' 15           (single letter)
+Debug.Print Format$(45366, "mm")            ' 03
+```
+
+This matters when a date comes from a cell or from `CDbl()` — the variable
+is then `Double`, and before v1.0.4 the emulator returned `45366`.
+
+⚠️ **Numeric formats stay numeric.** `"Standard"` contains a `d` and
+`"Currency"` contains an `n`, but they are number formats:
+
+```vba
+Debug.Print Format$(1234.5, "Standard")     ' 1,234.50
+Debug.Print Format$(1234.5, "#,##0.00")     ' 1,234.50
+Debug.Print Format$(5, "#")                 ' 5
+```
+
+The decision is by fact, not by guessing: `date::format_date_serial_checked`
+returns `None` when the format has no date/time token, and the named
+numeric formats are excluded explicitly.
 | `AM/PM` | 12-hour marker | `PM` |
 
 ## Example

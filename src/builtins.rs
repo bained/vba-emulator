@@ -1166,6 +1166,30 @@ fn bi_format(args: &[VbaValue]) -> VbaResult<VbaValue> {
         VbaValue::Date(d) => Ok(VbaValue::Str(crate::date::format_date_serial(d, &fmt))),
         VbaValue::Int(_) | VbaValue::Float(_) => {
             let n = val.as_number().unwrap_or(0.0);
+            // ------------------------------------------------------------------
+            // Число + **date формат** → Excel го форматира КАТО ДАТА.
+            //
+            // Измерено в реален Excel 16.0 (`.tmp/excel-probe/`):
+            //
+            //   Format(45366, "yyyy-mm-dd")        -> "2024-03-15"
+            //   Format(45366, "d")                 -> "15"
+            //   Format(45366, "mm")                -> "03"
+            //   Format(CDbl(date), "yyyy-mm-dd")   -> "2024-03-15"
+            //   Format(1234.5, "#,##0.00")         -> "1,234.50"   (число)
+            //   Format(1234.5, "Standard")         -> "1,234.50"   (число!)
+            //
+            // ⚠️ **Named форматите не са date формати**, макар да съдържат
+            // букви: `"Standard"` има `d`, `"Currency"` има `n`. Затова
+            // първо ги изключваме — `bi_format` ги е разширил към
+            // `"#,##0.00"`/`"$#,##0.00"` в `expand_named_date_format`.
+            // Без тази проверка `Format(1234.5, "Standard")` даваше
+            // `0ta018ar18` (буква по буква като date токени).
+            // ------------------------------------------------------------------
+            if !is_named_numeric_format(&fmt) {
+                if let Some(s) = crate::date::format_date_serial_checked(n, &fmt) {
+                    return Ok(VbaValue::Str(s));
+                }
+            }
             Ok(VbaValue::Str(format_number(n, &fmt)))
         }
         // Низ, който е дата + date формат → форматираме като дата.
@@ -1194,6 +1218,30 @@ fn expand_named_date_format(fmt: &str) -> String {
         "medium time" => "hh:mm AM/PM".to_string(),
         _ => fmt.to_string(),
     }
+}
+
+/// Дали форматът е **named числов** формат (`"Standard"`, `"Currency"`, …).
+///
+/// Защо е нужно: `format_date_serial_checked` разпознава **всяка** буква
+/// `d`/`m`/`y`/`n`/`s`/`h` като date токен. За `"Standard"` това значи
+/// `d` → ден, `a`/`t`/`a`/`r` → остават, и резултатът е `0ta018ar18`.
+/// Excel форматира `Format(1234.5, "Standard")` като **число** (`1,234.50`).
+///
+/// `expand_named_date_format` разширява само **date** имената, значи тези
+/// остават тук непокътнати и трябва да се изключат явно.
+fn is_named_numeric_format(fmt: &str) -> bool {
+    matches!(
+        fmt.trim().to_lowercase().as_str(),
+        "general number"
+            | "currency"
+            | "fixed"
+            | "standard"
+            | "percent"
+            | "scientific"
+            | "yes/no"
+            | "true/false"
+            | "on/off"
+    )
 }
 
 /// Дали форматът е **date/time** формат.

@@ -110,7 +110,52 @@ interpreter and in lint L12 (same file and across files). Module-level
 argument (so only `Main` could run), and it only scanned `.bas`/`.cls`, so
 a `--project` over a folder of `.vba` files found nothing.
 
-| # | Bug | Status |
+## v1.0.4 — Format() on a number with a date format
+
+Reported as a "trap": `Format$(serialDate, "yyyy-mm-dd")` returned the
+serial number. Measured against real Excel 16.0 with
+`scripts/excel-probe.sh`:
+
+| Format | Excel | Emulator 1.0.3 | Now |
+|---|---|---|---|
+| `Format$(Date, "yyyy-mm-dd")` | `2024-03-15` | `2024-03-15` | ✅ |
+| `Format$(CDbl(date), "yyyy-mm-dd")` | `2024-03-15` | **`45366`** | ✅ |
+| `Format$(45366, "yyyy-mm-dd")` | `2024-03-15` | **`45366`** | ✅ |
+| `Format$(45366, "d")` | `15` | **`45366`** | ✅ |
+| `Format$(45366, "mm")` | `03` | **`45366`** | ✅ |
+| `Format$(1234.5, "#,##0.00")` | `1,234.50` | `1,234.50` | ✅ |
+| `Format$(1234.5, "Standard")` | `1,234.50` | `1,234.50` | ✅ |
+
+**Cause.** `bi_format` chose the formatter by the **type** of the value:
+`Date` → date formatter, number → number formatter. Excel chooses by the
+**format**. So any date that arrived as a `Double` (from a cell, or via
+`CDbl`) printed its serial number.
+
+**Fix.** `date::format_date_serial_checked` returns `None` when the format
+has no date/time token; `bi_format` falls back to the number formatter.
+The decision is made by fact, not by guessing letters.
+
+⚠️ **The trap inside the fix.** The first version treated *every* letter
+`d`/`m`/`y`/`n`/`s`/`h` as a date token, so `Format(1234.5, "Standard")`
+became `0ta018ar18` (`d` → day) and `"Currency"` became `Curre0c03`. The
+regression was caught by `scripts/_fmtcheck.sh` **before** committing.
+`is_named_numeric_format` now excludes the named number formats, and
+`bug86_numeric_named_formats_are_not_dates` locks it.
+
+### Traps that were NOT bugs
+
+Measured against Excel 16.0 — do not "fix" these:
+
+| Report says | Measured |
+|---|---|
+| `.vba` as a module gives `unknown procedure: Main` | **works** (fixed in 1.0.2 by multi-module) |
+| there is no `Xor` | **wrong** — `5 Xor 3` is `6` in both |
+| `CLng(&HFFFFFFFF)` overflows | **wrong** — `-1` in both; Long is signed |
+| `Double` loses precision above 2^53 | **correct, and Excel too** |
+| `ReDim Preserve` only resizes the last dimension | **correct, and Excel too** |
+| `Assert` is reserved | **correct** — it is a reserved word in Excel |
+
+| ID | Bug | Status |
 |---|---|---|
 | 1 | `Hex()` / `Oct()` missing | **FIXED** — `bi_hex`, `bi_oct` |
 | 2 | `Val("&H10")` = 0 | **FIXED** — `&H`/`&O` parsed |

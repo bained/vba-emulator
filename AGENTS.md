@@ -15,7 +15,7 @@ If you are an AI assistant reading this because a user asked you to
 `.bas` / `.cls` modules **without Excel**, so macro logic can be tested
 in CI.
 
-> **Current version: 1.0.3.** If a page says an older version, it is
+> **Current version: 1.0.4.** If a page says an older version, it is
 > stale — `scripts/check-release-consistency.sh` lists every file that
 > carries the version.
 
@@ -100,7 +100,7 @@ Full list: the `CRITICAL RULES` block at the top of
 
 ```bash
 cargo build --release
-cargo test -- --test-threads=1     # 606 tests
+cargo test -- --test-threads=1     # 610 tests
 cargo fmt --check
 cargo clippy --all-targets
 ```

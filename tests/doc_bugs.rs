@@ -4356,3 +4356,91 @@ fn bug85_project_mode_accepts_a_procedure_name() {
         "`--project dir Report` must run `Report`, got: {stdout}"
     );
 }
+
+// ==========================================================================
+// v1.0.4 — Format() with a date format on a NUMBER
+//
+// Measured in real Excel 16.0 (`.tmp/excel-probe/`): Excel formats a number
+// with a date format as a DATE. The emulator returned the number itself.
+// ==========================================================================
+
+/// `Format(45366, "yyyy-mm-dd")` is a date in Excel, not `"45366"`.
+///
+/// The row is a `Double`/`Long` holding an OLE serial — common when a date
+/// comes from a cell or `CDbl()`. Excel then formats it as a date.
+#[test]
+fn bug86_format_number_with_date_format() {
+    let out = run(r#"
+Sub Main()
+    Dim d As Date
+    d = DateSerial(2024, 3, 15)
+    Debug.Print "1="; Format$(CDbl(d), "yyyy-mm-dd")
+    Debug.Print "2="; Format$(45366, "yyyy-mm-dd")
+    Debug.Print "3="; Format$(45366&, "dd/mm/yyyy")
+End Sub
+"#);
+    assert_eq!(
+        out,
+        vec!["1=2024-03-15", "2=2024-03-15", "3=15/03/2024"],
+        "Excel formats a number with a date format as a date"
+    );
+}
+
+/// Single-letter tokens are valid date formats too: `Format(45366, "d")` is
+/// `"15"` and `Format(45366, "mm")` is `"03"` in Excel.
+#[test]
+fn bug86_single_letter_date_tokens() {
+    let out = run(r#"
+Sub Main()
+    Debug.Print "d=["; Format$(45366, "d"); "]"
+    Debug.Print "m=["; Format$(45366, "m"); "]"
+    Debug.Print "mm=["; Format$(45366, "mm"); "]"
+    Debug.Print "yy=["; Format$(45366, "yy"); "]"
+End Sub
+"#);
+    assert_eq!(out, vec!["d=[15]", "m=[3]", "mm=[03]", "yy=[24]"]);
+}
+
+/// The counter-case: **numeric** formats must stay numeric. `"Standard"`
+/// contains a `d` and `"Currency"` contains `n` — treating every letter as a
+/// date token produced `0ta018ar18` during development of bug86.
+#[test]
+fn bug86_numeric_named_formats_are_not_dates() {
+    let out = run(r##"
+Sub Main()
+    Debug.Print "1="; Format$(1234.5, "Standard")
+    Debug.Print "2="; Format$(1234.5, "Currency")
+    Debug.Print "3="; Format$(1234.5, "#,##0.00")
+    Debug.Print "4="; Format$(7, "000")
+    Debug.Print "5="; Format$(0.25, "0%")
+    Debug.Print "6="; Format$(5, "#")
+End Sub
+"##);
+    assert_eq!(
+        out,
+        vec![
+            "1=1,234.50",
+            "2=$1,234.50",
+            "3=1,234.50",
+            "4=007",
+            "5=25%",
+            "6=5"
+        ],
+        "numeric formats must not be parsed as date tokens"
+    );
+}
+
+/// A `Date`-typed value still formats the same way (no regression).
+#[test]
+fn bug86_date_typed_value_unchanged() {
+    let out = run(r#"
+Sub Main()
+    Dim d As Date
+    d = DateSerial(2024, 3, 15)
+    Debug.Print Format$(d, "yyyy-mm-dd")
+    Debug.Print Format$(d, "dddd")
+    Debug.Print Format$(d, "d")
+End Sub
+"#);
+    assert_eq!(out, vec!["2024-03-15", "Friday", "15"]);
+}

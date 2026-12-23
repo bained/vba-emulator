@@ -11,6 +11,77 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.4] — 2026-12-23
+
+**One real bug**, found while triaging a list of "traps" from the
+accounting project. Measured against **real Excel 16.0**, not inferred.
+
+### Fixed — a number with a date format
+
+Excel formats by the **format**, not by the variable's type:
+
+```vba
+Dim d As Date
+d = DateSerial(2024, 3, 15)
+
+Format$(CDbl(d), "yyyy-mm-dd")   ' Excel: 2024-03-15   emulator was: 45366
+Format$(45366, "yyyy-mm-dd")     ' Excel: 2024-03-15   emulator was: 45366
+Format$(45366, "d")              ' Excel: 15           emulator was: 45366
+Format$(45366, "mm")             ' Excel: 03           emulator was: 45366
+```
+
+Why it matters: a date read from a cell, or converted with `CDbl`, is a
+`Double`. Any report that formatted it showed the serial number.
+
+The decision is now made by fact, not by guessing: `date::format_date_serial_checked`
+returns `None` when the format has no date/time token.
+
+⚠️ **Numeric formats stay numeric.** `"Standard"` contains a `d` and
+`"Currency"` contains an `n`; treating every letter as a date token
+produced `0ta018ar18` during development. `is_named_numeric_format`
+excludes them, and a regression test locks it (`bug86_numeric_named_formats_are_not_dates`).
+
+### Traps that turned out not to be bugs
+
+The same report listed six more items. Measured against Excel 16.0, five
+were **not** bugs (three were already fixed in 1.0.2/1.0.3):
+
+| Report | Claim | Measured (Excel 16.0 and 1.0.4) |
+|---|---|---|
+| `.vba` as a module → `unknown procedure: Main` | bug | **works** — fixed by multi-module in 1.0.2 |
+| `Assert` cannot be a procedure name | trap | **correct** — it is a reserved word in Excel too |
+| no `Xor` operator | bug | **wrong** — `5 Xor 3` is `6` in both |
+| `CLng` overflows on `&HFFFFFFFF` | bug | **wrong** — `-1` in both (Long is signed) |
+| `Double` loses precision above 2^53 | bug | **correct** — Excel behaves the same |
+| `ReDim Preserve` only resizes the last dimension | bug | **correct** — same in Excel |
+
+Recorded in `docs/ai/_FIXED.md` so the next session does not re-investigate.
+
+### Tests
+
+**610 tests, 0 failures** (was 606). Four new:
+`bug86_format_number_with_date_format`, `bug86_single_letter_date_tokens`,
+`bug86_numeric_named_formats_are_not_dates`, `bug86_date_typed_value_unchanged`.
+
+### Documentation
+
+- `docs/ai/builtins/strings/format.md` — a new section on a number with a
+  date format, with the measured table.
+- `docs/ai/_FIXED.md` — the v1.0.4 table and the "not a bug" list.
+
+### Tooling
+
+`scripts/excel-probe.sh` (new) runs a `.bas` probe against **real Excel**
+via COM and returns the values — the only way to settle "does Excel do
+this too?". Two lessons are baked into it:
+
+- VBA escapes a quote by **doubling** it (`""`), never with a backslash.
+  A stray `\"` is a syntax error, and Excel shows it as a **modal** dialog.
+- A modal dialog blocks `Excel.Run` forever, so the script kills any
+  leftover Excel first and again afterwards.
+
+---
+
 ## [1.0.3] — 2026-12-23
 
 **Three more bugs from the same accounting project**, reported against

@@ -8,7 +8,7 @@ automatically from Rust on CI or locally.
 📖 **[Documentation](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Tutorial](https://bained.github.io/vba-emulator/tutorial.html)** ·
 🤖 **[AI docs](https://bained.github.io/vba-emulator/ai/)** ·
-📦 **[Download v1.0.3](https://github.com/bained/vba-emulator/releases/latest)**
+📦 **[Download v1.0.4](https://github.com/bained/vba-emulator/releases/latest)**
 
 > 🤖 **Using an AI to write VBA?** This repo ships **[132 Markdown files
 > written for AI assistants](docs/ai/)** — one page per function, every
@@ -187,7 +187,7 @@ The same page is online at
 Grab the ZIP from the [latest release](https://github.com/bained/vba-emulator/releases/latest):
 
 ```bash
-# 1. download vba-emulator-1.0.3-windows-x86_64.zip from the release page
+# 1. download vba-emulator-1.0.4-windows-x86_64.zip from the release page
 # 2. unzip it anywhere
 # 3. run it
 vba-emulator.exe --version
@@ -198,7 +198,7 @@ The ZIP contains the binary, this README, the HTML reference and every example,
 so it works offline and needs no installation. Verify the download first:
 
 ```bash
-sha256sum -c vba-emulator-1.0.3-windows-x86_64.zip.sha256
+sha256sum -c vba-emulator-1.0.4-windows-x86_64.zip.sha256
 ```
 
 Windows binaries are published for each release. Linux and macOS builds are
@@ -387,7 +387,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md). Short version:
 
 ```bash
 cargo build --all-targets   # builds the test binaries too
-cargo test                  # 606 tests
+cargo test                  # 610 tests
 cargo fmt --check           # must be clean
 ```
 
