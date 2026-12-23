@@ -118,6 +118,28 @@ pub fn run_async(command: &str, working_dir: Option<&std::path::Path>) -> VbaRes
 /// Това не е функция на VBA — тук е добавка на емулатора, за да дава
 /// детерминиран изход в конзола. Ако програмата върне ненулев код,
 /// това е `Err 5` с точния код в текста — за да видиш защо е паднала.
+/// Изпълнява команда и **чака** да завърши. Връща exit кода.
+///
+/// # Защо ненулев exit код НЕ е грешка
+///
+/// Първата версия връщаше `Err 5` при `code != 0` и `0` като стойност.
+/// Това унищожаваше **единствената** причина да съществува `ShellWait`:
+/// да разбереш как е завършила програмата.
+///
+/// ```vba
+/// n = ShellWait("cmd /c exit 3")
+/// ' преди: n = 0, Err = 5   ← кодът е загубен
+/// ' сега:  n = 3, Err = 0   ← кодът е стойността
+/// ```
+///
+/// В shell-скриптовете `exit 1`, `diff`, `findstr` връщат ненулев код при
+/// **нормален** резултат (напр. „няма съвпадение“). Обявяването му за грешка
+/// принуждаваше всеки извикващ да слага `On Error Resume Next` и да губи
+/// кода така или иначе.
+///
+/// `Err` остава за **истински** провал: командата не може да бъде стартирана
+/// (тогава `Err 53`, както при `Shell` в Excel — „не може да стартира
+/// посочената програма“).
 pub fn run_wait(command: &str, working_dir: Option<&std::path::Path>) -> VbaResult<i64> {
     let mut cmd = build_command(command, working_dir);
     let out = cmd.stdin(Stdio::null()).output().map_err(|e| {
@@ -127,21 +149,8 @@ pub fn run_wait(command: &str, working_dir: Option<&std::path::Path>) -> VbaResu
         ))
     })?;
 
-    let code = out.status.code().unwrap_or(-1) as i64;
-    if code != 0 {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let detail = stderr.trim();
-        let detail = if detail.is_empty() {
-            String::new()
-        } else {
-            format!(": {}", detail)
-        };
-        return Err(VbaError::runtime(format!(
-            "Err#5|VBAProject|ShellWait '{}' exited with {}{}",
-            command, code, detail
-        )));
-    }
-    Ok(code)
+    // Exit кодът Е резултатът. Ненулев ≠ грешка — виж бележката горе.
+    Ok(out.status.code().unwrap_or(-1) as i64)
 }
 
 #[cfg(test)]
@@ -176,14 +185,16 @@ mod tests {
         assert_eq!(code, 0);
     }
 
-    /// Ненулев exit код трябва да е грешка с точния код вътре в текста —
-    /// иначе потребителят вижда „Shell failed“ без причина.
+    /// Ненулевият exit код е **стойността**, не грешка.
+    ///
+    /// Преди този тест твърдеше обратното (`Err 5`), но това унищожаваше
+    /// единствената причина `ShellWait` да съществува: да разбереш как е
+    /// завършила програмата. `exit 1`, `diff`, `findstr` връщат ненулев код
+    /// при напълно нормален резултат.
     #[test]
-    fn run_wait_reports_the_exit_code() {
-        let err = run_wait("exit 3", None).expect_err("exit 3 must fail");
-        let msg = format!("{}", err);
-        assert!(msg.contains("Err#5"), "expected Err 5, got: {}", msg);
-        assert!(msg.contains('3'), "expected the exit code in: {}", msg);
+    fn run_wait_returns_the_exit_code_as_a_value() {
+        let code = run_wait("exit 3", None).expect("an exit code is not an error");
+        assert_eq!(code, 3, "the exit code must be the return value");
     }
 
     /// `run_async` не бива да чака — това е смисълът на `Shell` в Excel.
@@ -200,25 +211,31 @@ mod tests {
         );
     }
 
-    /// Липсваща програма:
+    /// Липсваща програма през `ShellWait`:
     ///
-    /// * `run_wait` (изчакващ) **хваща** проблема — exit кодът е ненулев и
-    ///   става `Err 5` с точния код. Това е пътят за надеждна употреба.
-    /// * `run_async` **не може** да го хване: `cmd /C <cmd>` стартира успешно
-    ///   независимо какво има вътре; грешката се появява по-късно, в процеса.
+    /// * `cmd /C <cmd>` **стартира успешно** независимо какво има вътре —
+    ///   грешката идва като exit код от `cmd` (1 за „not recognized“).
+    ///   Затова `run_wait` връща **1**, не грешка — точно както `exit 1`.
+    /// * `run_async` изобщо не може да го хване (не чака).
     ///
-    /// Това е реална разлика с Excel и е документирана. Код, който разчита
-    /// на „Shell хвърля при липсваща програма“, трябва да ползва `ShellWait`.
+    /// Това е реална разлика с Excel, където `Shell` хвърля при липсваща
+    /// програма. Тук сигналът е **exit кодът** — проверявай го.
     #[test]
-    fn missing_program_is_reported_by_the_waiting_variant() {
-        let err = run_wait("this_program_does_not_exist_42", None).expect_err("must fail");
-        let msg = format!("{}", err);
-        assert!(msg.contains("Err#5"), "expected Err 5, got: {}", msg);
-        assert!(
-            msg.contains("exited with 1") || msg.contains("exited with"),
-            "expected the exit code in: {}",
-            msg
-        );
+    fn missing_program_shows_up_as_a_nonzero_exit_code() {
+        let code = run_wait("this_program_does_not_exist_42", None)
+            .expect("cmd itself starts; the failure is the exit code");
+        assert_ne!(code, 0, "a missing program must give a non-zero exit code");
+    }
+
+    /// Празен команден ред **не** е грешка: `cmd` стартира и излиза с 0.
+    ///
+    /// (Първата ми версия на този тест очакваше `Err 53` — беше
+    /// предположение, не измерване. Тестът падна и показа истината:
+    /// `run_wait("")` → `Ok(0)`.)
+    #[test]
+    fn an_empty_command_line_is_a_harmless_zero() {
+        let code = run_wait("", None).expect("cmd starts even for an empty line");
+        assert_eq!(code, 0);
     }
 
     /// **Регресия с реална причина.** Първата версия ползваше `.arg(cmd)`,

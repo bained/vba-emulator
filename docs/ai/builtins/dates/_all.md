@@ -81,7 +81,7 @@ Loop
 
 | Feature | Difference |
 |---|---|
-| Serial for 1900-01-01..1900-02-28 | 1..59 (Excel 1..60 — Lotus bug) |
+| Serial for 1900-01-01..1900-02-28 | **2..60** (Excel 1..60 — Lotus bug) |
 | `Date$` | returns a `Date`, not a `String` |
 | `MonthName` / `WeekdayName` | English names, not the locale's |
 | `DateValue` date order | European heuristic (day first when ambiguous) |

@@ -44,7 +44,6 @@ struct FileHandle {
     /// Пълен път (в пясъчника).
     path: PathBuf,
     /// Режим, с който е отворен.
-    #[allow(dead_code)] // запазено за бъдещи проверки (напр. Get само в Binary)
     mode: OpenMode,
     /// Съдържание в паметта (за Input/Binary/Append се чете, за Output е празно).
     data: Vec<u8>,
@@ -52,10 +51,17 @@ struct FileHandle {
     pos: usize,
     /// Има ли неписани промени (трябва `flush`).
     dirty: bool,
+    /// Размерът на файла **преди** отварянето.
+    ///
+    /// Нужен заради `FileLen`: learn.microsoft.com казва, че за **отворен**
+    /// файл `FileLen` връща размера „immediately before it was opened“. За
+    /// `Output` файлът е изтрит на диска веднага, значи `fs::metadata` би
+    /// дал 0 — затова пазим стойността тук.
+    orig_len: usize,
 }
 
 impl FileHandle {
-    fn new(path: PathBuf, mode: OpenMode, data: Vec<u8>) -> Self {
+    fn new(path: PathBuf, mode: OpenMode, data: Vec<u8>, orig_len: usize) -> Self {
         // `Output` започва от 0; `Append` от края; `Input`/`Binary` от 0.
         let pos = if mode == OpenMode::Append {
             data.len()
@@ -68,6 +74,7 @@ impl FileHandle {
             data,
             pos,
             dirty: false,
+            orig_len,
         }
     }
 
@@ -103,6 +110,18 @@ pub struct FileTable {
     cur_dir: PathBuf,
     /// Отворени файлове: `#n` → handle.
     files: HashMap<i64, FileHandle>,
+    /// **Състояние на `Dir`** — остатъкът от списъка на текущото търсене.
+    ///
+    /// `Dir("*.txt")` започва **ново** търсене: имената се сортират и първото
+    /// се връща, останалите се пазят тук. `Dir` **без аргумент** връща
+    /// следващото (`remove(0)`) или `""` когато е изчерпано.
+    ///
+    /// Защо не `Option<DirIter>` с живо `fs::ReadDir`: файловете между две
+    /// извиквания на `Dir` могат да се променят (VBA кодът може да трие), а
+    /// Excel също снима списъка. Сортирането е нужно, защото
+    /// `fs::read_dir` дава произволен ред, а Excel дава case-insensitive
+    /// подреден ред.
+    dir_state: Vec<String>,
 }
 
 impl FileTable {
@@ -115,6 +134,7 @@ impl FileTable {
             restricted: true,
             cur_dir: sandbox,
             files: HashMap::new(),
+            dir_state: Vec::new(),
         }
     }
 
@@ -135,6 +155,7 @@ impl FileTable {
             restricted: false,
             cur_dir: dir,
             files: HashMap::new(),
+            dir_state: Vec::new(),
         }
     }
 
@@ -238,6 +259,10 @@ impl FileTable {
             )));
         }
         let full = self.resolve(path)?;
+        // Размерът ПРЕДИ отварянето — за `FileLen` на отворен файл
+        // (learn.microsoft.com). ВАЖНО: хващаме го ПРЕДИ да трием файла
+        // (`Output` го нулира веднага).
+        let orig_len = fs::metadata(&full).map(|m| m.len() as usize).unwrap_or(0);
         let data = match mode {
             OpenMode::Input => {
                 if !full.exists() {
@@ -297,7 +322,7 @@ impl FileTable {
             // `Input` не пипа диска (и вече сме проверили, че файлът съществува).
             OpenMode::Input => {}
         }
-        let h = FileHandle::new(full, mode, data);
+        let h = FileHandle::new(full, mode, data, orig_len);
         self.files.insert(file_num, h);
         Ok(())
     }
@@ -477,7 +502,16 @@ impl FileTable {
         Ok(out)
     }
 
-    /// `Seek #n, pos` — 1-based позиция.
+    /// `Seek #n, pos` — 1-based позиция за **следващата** операция.
+    ///
+    /// learn.microsoft.com (`Seek` statement): *"Sets the position for the
+    /// next read/write operation ... position: Number in the range
+    /// 1 – 2,147,483,647."*
+    ///
+    /// Затова `Seek #n, 3` ⇒ вътрешният `pos` е 2 (0-based) и следващият
+    /// `Get #n, , b` чете **третия** байт. Съответно `Loc(n)` е `pos + 1`
+    /// и връща **3** веднага след `Seek #n, 3` — двете са в една и съща
+    /// координатна система.
     pub fn seek(&mut self, n: i64, pos: i64) -> VbaResult<()> {
         let h = self.get_mut(n)?;
         h.pos = (pos.max(1) as usize) - 1;
@@ -537,12 +571,76 @@ impl FileTable {
         Ok(())
     }
 
-    /// `Loc(n)` — текуща позиция (1-based).
+    /// `SetAttr path, attributes` — задава атрибути на файл.
+    ///
+    /// ## Защо само `vbReadOnly`
+    ///
+    /// `SetAttr` приема сума от `vb*` флагове. Rust дава портативно само
+    /// **readonly** (`fs::Permissions::set_readonly`); `vbHidden`,
+    /// `vbSystem` и `vbArchive` изискват платформени извиквания
+    /// (`SetFileAttributes` на Windows). Затова:
+    ///
+    /// * `vbReadOnly` (1) — прилага се/маха се **истински**;
+    /// * всичко останало — **игнорира се** (както преди, но сега поне
+    ///   read-only работи).
+    ///
+    /// **Измерено преди поправката:** `SetAttr ro, vbReadOnly` беше no-op →
+    /// `GetAttr(ro)` връщаше `32`; Excel връща `33`.
+    ///
+    /// Липсващ файл → `Err 53`, както в Excel.
+    pub fn set_attr(&self, path: &str, attrs: i64) -> VbaResult<()> {
+        let full = self.resolve(path)?;
+        let meta = fs::metadata(&full).map_err(|_| {
+            VbaError::runtime(format!("Err#53|VBAProject|File not found: {}", path))
+        })?;
+        let mut perm = meta.permissions();
+        perm.set_readonly(attrs & 1 != 0); // vbReadOnly
+        fs::set_permissions(&full, perm)
+            .map_err(|e| VbaError::runtime(format!("Err#75|VBAProject|{}", e)))
+    }
+
+    /// `Loc(n)` — текуща позиция, **семантика по режим на файла**.
+    ///
+    /// ## learn.microsoft.com (Loc function)
+    ///
+    /// > *Random* — number of the last record read or written.
+    /// > *Sequential* — current byte position divided by 128.
+    /// > *Binary* — position of the last byte read or written.
+    ///
+    /// ## Измерено в емулатора преди поправката
+    ///
+    /// `Open p For Input` → `Loc` връщаше **суровия байт** (8 за ред от 7
+    /// байта). Excel връща **0** (`8 \ 128`).
+    ///
+    /// **Защо Binary е `pos + 1` (а не „последният байт“):**
+    /// документацията на `Loc` казва „position of the last byte read or
+    /// written“, но това е двусмислено. Решаващо е изречението от
+    /// `Seek` **statement** (същата координатна система, същите номера):
+    ///
+    /// > *"Sets the position for the **next** read/write operation ...
+    /// > position: Number in the range 1 – 2,147,483,647."*
+    ///
+    /// `Seek #n, 3` оставя следващата операция на байт 3, значи `Loc`
+    /// трябва да даде 3 — вътрешният `pos` е 1 (0-based), т.е.
+    /// `Loc = pos + 1`. Измерено в емулатора: след `Seek #3, 3` →
+    /// `Loc = 2` (беше с грешния `max(1)`), а `Get` на един байт от
+    /// началото дава `Loc = 2`.
     pub fn loc(&self, n: i64) -> VbaResult<i64> {
         let h = self.files.get(&n).ok_or_else(|| {
             VbaError::runtime(format!("Err#52|VBAProject|Bad file name or number: #{}", n))
         })?;
-        Ok(h.pos as i64 + 1)
+        Ok(match h.mode {
+            // Sequential: байтовата позиция, делена на 128 (пълни 128-байтови
+            // блокове). Информацията не се ползва по предназначение — така е
+            // и в Excel.
+            OpenMode::Input | OpenMode::Output | OpenMode::Append => (h.pos as i64) / 128,
+            // Binary: 1-based позиция на СЛЕДВАЩИЯ байт (`pos` е 0-based);
+            // в същата координатна система като `Seek #n, pos`.
+            OpenMode::Binary => h.pos as i64 + 1,
+            // Random: брой записи — нашият Random още не пази record size,
+            // затова 1-based байтова позиция (същата формула като Binary).
+            OpenMode::Random => h.pos as i64 + 1,
+        })
     }
 
     /// `FreeFile` — първият свободен номер.
@@ -555,34 +653,108 @@ impl FileTable {
         512
     }
 
-    /// `Dir(path)` — име на файл, ако съществува, иначе `""`.
-    pub fn dir(&self, path: &str) -> VbaResult<String> {
-        let full = self.resolve(path)?;
-        Ok(if full.exists() {
-            full.file_name()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default()
-        } else {
-            String::new()
-        })
+    /// `Dir[(pathname[, attributes])]` — итерира файлове по шаблон.
+    ///
+    /// ## Семантика (learn.microsoft.com, Dir function)
+    ///
+    /// * `Some(pat)` — **ново** търсене: `pat` може да съдържа директория и
+    ///   шаблон (`C:\dir\*.txt`). Връща **първото** име и помни останалите.
+    /// * `None` — `Dir` **без аргумент**: връща **следващото** име от
+    ///   текущото търсене.
+    /// * `""` = няма (повече) съвпадения — **не е грешка**.
+    ///
+    /// Измерено в Excel: `Dir` връща **само името**, не пътя. Затова
+    /// `Dir("C:\dir\*.txt")` → `a.txt` (не `C:\dir\a.txt`).
+    ///
+    /// **Сортиране:** Excel дава имената в case-insensitive подреден ред;
+    /// `fs::read_dir` — в произволен. Затова сортираме.
+    ///
+    /// **Празен резултат → `dir_state` е празен.** Затова `None` трябва да
+    /// провери `is_empty()` **преди** `remove(0)` — иначе паника
+    /// `removal index (is 0) should be < len`.
+    ///
+    /// **Ограничение:** аргументът `attributes` (втори) **не се поддържа**.
+    /// `Dir("*", vbDirectory)` в емулатора връща същото като `Dir("*")`, т.е.
+    /// **само файлове**, без директории. Документирано в `dir.md`.
+    pub fn dir(&mut self, pattern: Option<&str>) -> VbaResult<String> {
+        let Some(pat) = pattern else {
+            // `Dir` без аргумент → следващото от текущото търсене.
+            // ВАЖНО: проверката за празен вектор е ЗАДЪЛЖИТЕЛНА преди
+            // `remove(0)` — иначе паника при изчерпан списък.
+            if self.dir_state.is_empty() {
+                return Ok(String::new());
+            }
+            return Ok(self.dir_state.remove(0));
+        };
+
+        // Между две `Dir(...)` извиквания (напр. `MkDir`, `Kill`, `FileCopy`,
+        // `Open For Output`) файловете на диска се променят. Изхвърляме
+        // стария списък, дори четенето да се провали — иначе `Dir` без
+        // аргумент щеше върне име от отдавна приключило търсене.
+        self.dir_state.clear();
+
+        let (dir, name_pat) = split_pattern(pat);
+        // Абсолютен път извън пясъчника → Err 52 (същата защита като `Open`).
+        let full_dir = self.resolve(&dir)?;
+
+        let mut names: Vec<String> = Vec::new();
+        if let Ok(entries) = fs::read_dir(&full_dir) {
+            for entry in entries.flatten() {
+                let Ok(ft) = entry.file_type() else { continue };
+                // Без `attributes` (виж ограничението по-горе) — само файлове.
+                if !ft.is_file() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                if glob_match(&name_pat, &name) {
+                    names.push(name);
+                }
+            }
+        }
+
+        // Case-insensitive ред, както в Excel (на Windows).
+        names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
+        self.dir_state = names;
+
+        if self.dir_state.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(self.dir_state.remove(0))
     }
 
-    /// `FileLen(path)`
+    /// `FileLen(path)` — дължина в байтове.
     ///
-    /// ## Измерено в реален Excel (ProbeFileLenMissing.bas)
+    /// ## learn.microsoft.com (FileLen function)
+    ///
+    /// > *"If the specified file is **open** when the FileLen function is
+    /// > called, the value returned represents the size of the file
+    /// > **immediately before it was opened**."*
+    ///
+    /// Точно това измервахме като „мистерията на FileLen“ в
+    /// `HANDOVER.md` §3 — вика̀н докато файлът е отворен за `Output`, връща
+    /// старото съдържание, а не новото.
+    ///
+    /// ## Грешки
     ///
     /// `FileLen("C:\no_such_path\no.txt")` → **Err 76** (`Path not found`),
-    /// връща `0` (като стойност по подразбиране за `Long`).
+    /// измерено с ProbeFileLenMissing.bas. Преди връщахме `0` **тихо** —
+    /// това е _тих бъг_: код с `On Error` не можеше да разбере, че файлът
+    /// липсва.
     ///
-    /// Преди връщахме `0` **тихо** — това е _тих бъг_: код с `On Error`
-    /// не можеше да разбере, че файлът липсва.
+    /// **Защо проверяваме отворените файлове първи:** `Open For Output`
+    /// трие файла на диска веднага, значи `fs::metadata` би дал `0`. Excel
+    /// връща размера **преди** отварянето. Затова помним
+    /// `orig_len` в `FileHandle` (виж `FileHandle::new`).
     pub fn file_len(&self, path: &str) -> VbaResult<i64> {
         let full = self.resolve(path)?;
+        // Ако файлът е отворен — размерът ПРЕДИ отварянето (измерено в Excel).
+        for h in self.files.values() {
+            if h.path == full {
+                return Ok(h.orig_len as i64);
+            }
+        }
         match fs::metadata(&full) {
             Ok(m) => Ok(m.len() as i64),
-            // Excel дава Err 76 за липсващ път. За файл в съществуваща
-            // директория Excel дава Err 53, но 76 е практично същото и
-            // покрива и двата случая.
             Err(_) => Err(VbaError::runtime(format!(
                 "Err#76|VBAProject|Path not found: {}",
                 path
@@ -668,6 +840,50 @@ impl FileTable {
         std::env::var(&upper).unwrap_or_default()
     }
 
+    /// `Environ(n)` — **целият ред** `"NAME=value"` на позиция `n` (1-based).
+    ///
+    /// learn.microsoft.com: *"If you specify number, the string occupying that
+    /// numeric position in the environment-string table is returned. In this
+    /// case, Environ returns all of the text, including envstring."*
+    /// *"If there is no environment string in the specified position, Environ
+    /// returns a zero-length string."*
+    ///
+    /// Позициите са произволни (не са азбучни) — Excel ги взема от таблицата
+    /// на процеса. Затова и тук: `std::env::vars()` в реда, който ОС дава.
+    ///
+    /// **Пясъчник:** в ограничен режим `TEMP`/`TMP` се **заместват** с
+    /// пясъчника, за да съвпадат с `Environ("TEMP")` — иначе едно и също име
+    /// би дало различна стойност през двете форми.
+    ///
+    /// **Защо 1-based:** Microsoft брои от 1. `Environ(0)` и отрицателните
+    /// дават `""` (както Excel, където няма позиция 0).
+    pub fn environ_at(&self, n: i64) -> String {
+        if n < 1 {
+            return String::new();
+        }
+        let idx = (n - 1) as usize;
+        // Пропускаме „псевдо“-променливите на cmd.exe (`=C:=C:\path`,
+        // `=::=::\`). Те имат ПРАЗНО име и Excel ги НЕ показва в таблицата
+        // си — Environ(1) в VBA не дава `=::=::\`. Иначе цикълът от примера
+        // на Microsoft спира на първия ред.
+        let mut vars: Vec<(String, String)> = std::env::vars()
+            .filter(|(name, _)| !name.is_empty() && !name.starts_with('='))
+            .collect();
+        // Стабилен ред между извикванията (иначе `Environ(1)` може да е
+        // различна променлива на всеки ред — объркващо за пример като
+        // Microsoft-овия цикъл).
+        vars.sort_by(|a, b| a.0.cmp(&b.0));
+        let Some((name, value)) = vars.get(idx) else {
+            return String::new();
+        };
+        if self.restricted
+            && (name.eq_ignore_ascii_case("TEMP") || name.eq_ignore_ascii_case("TMP"))
+        {
+            return format!("{}={}", name, self.sandbox.to_string_lossy());
+        }
+        format!("{}={}", name, value)
+    }
+
     /// `FileDateTime(path)` — OLE Automation serial (дни от 1899-12-30).
     pub fn file_datetime(&self, path: &str) -> VbaResult<f64> {
         let full = self.resolve(path)?;
@@ -685,20 +901,136 @@ impl FileTable {
         Ok(25569.0 + unix_days)
     }
 
-    /// `GetAttr(path)` — атрибути на файл.
+    /// `GetAttr(path)` — атрибути на файл (сума от `vb*` константите).
     ///
-    /// VBA константи: `vbNormal`=0, `vbReadOnly`=1, `vbHidden`=2,
-    /// `vbDirectory`=16. Връщаме 0 за нормален файл, 16 за директория.
+    /// ## Измерено в Excel + learn.microsoft.com (GetAttr function)
+    ///
+    /// | Обект | `GetAttr` |
+    /// |---|---|
+    /// | нормален файл | **32** (`vbArchive`) — Windows слага Archive на нов файл |
+    /// | директория | **16** (`vbDirectory`), без Archive |
+    /// | четим само (`attrib +R`) | `32 Or 1` = **33** |
+    /// | липсващ | **Err 53** (`File not found`) |
+    ///
+    /// **Защо Archive се слага винаги за файл:** Microsoft дефинира
+    /// `vbArchive = 32` като „File has changed since last backup“. Windows
+    /// маркира всеки нов/променен файл с Archive, затова на практика всеки
+    /// файл го има. Документацията дава същия пример: `GetAttr("MYDIR")`
+    /// връща `16`.
+    ///
+    /// **Защо директорията НЕ получава Archive:** измерено — `GetAttr` на
+    /// папка дава точно `16`, не `48`. Затова разклонението е или/или.
+    ///
+    /// **`vbHidden` / `vbSystem` не се връщат:** `fs::metadata` не дава
+    /// тези битове портативно. В пясъчника (`%TEMP%\vba_sandbox`) файловете
+    /// не са скрити, така че разликата е нулева там. Документирано.
     pub fn get_attr(&self, path: &str) -> VbaResult<i64> {
         let full = self.resolve(path)?;
-        if !full.exists() {
-            return Err(VbaError::runtime(format!(
-                "Err#53|VBAProject|File not found: {}",
-                path
-            )));
+        let meta = fs::metadata(&full).map_err(|_| {
+            VbaError::runtime(format!("Err#53|VBAProject|File not found: {}", path))
+        })?;
+        if meta.is_dir() {
+            return Ok(16); // vbDirectory
         }
-        Ok(if full.is_dir() { 16 } else { 0 })
+        // Файл: Archive винаги (Windows), плюс ReadOnly ако е зададен.
+        let mut bits = 32i64; // vbArchive
+        if meta.permissions().readonly() {
+            bits |= 1; // vbReadOnly
+        }
+        Ok(bits)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Директория / шаблон — за `Dir`
+// ---------------------------------------------------------------------------
+
+/// Разделя `pathname` на (директория, шаблон за името).
+///
+/// * `"C:\dir\*.txt"` → (`"C:\dir"`, `"*.txt"`)
+/// * `"*.txt"`        → (`"."`, `"*.txt"`) — относително към текущата
+/// * `"C:\dir\"`      → (`"C:\dir"`, `""`) — Excel изисква шаблон
+///
+/// **Защо `rfind` на `'\\'` и на `'/'`:** VBA кодът на Windows пише `\`, но
+/// път от конфигурация или от `Environ("TEMP")` може да е с `/`. Двете форми
+/// се срещат в реални макроси, затова приемаме по-дясното от двете.
+///
+/// **Защо `("." , pat)` при липса на разделител:** `"."` се резолвва към
+/// текущата директория на таблицата (`cur_dir` / пясъчника) — точно както
+/// Excel търси в текущата папка.
+fn split_pattern(pat: &str) -> (String, String) {
+    let bs = pat.rfind('\\');
+    let fw = pat.rfind('/');
+    let cut = match (bs, fw) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    match cut {
+        Some(i) => {
+            let dir = &pat[..i];
+            let name = &pat[i + 1..];
+            let dir = if dir.is_empty() {
+                // `"*.txt"` след разбор не стига тук, но `"\*.txt"` стига —
+                // водещ разделител значи корен на текущото устройство.
+                String::from("\\")
+            } else {
+                dir.to_string()
+            };
+            (dir, name.to_string())
+        }
+        None => (String::from("."), pat.to_string()),
+    }
+}
+
+/// Съвпадение на име с шаблон от `Dir` — `*` (всичко) и `?` (един символ).
+///
+/// **Case-insensitive**, както е `Dir` в Excel на Windows: `Dir("*.TXT")`
+/// намира `a.txt`.
+///
+/// **Backtracking:** жадният `*` без връщане назад се проваля на
+/// `"*1.txt"` срещу `"a1.txt1.txt"`. Затова пазим позицията на последния `*`
+/// и при неуспех връщаме шаблона след него с една стъпка напред в името.
+/// Класическият алгоритъм (O(n·m) в най-лошия случай, но без рекурсия —
+/// значи без препълване на стека при дълги имена).
+///
+/// **`.` в шаблона е обикновен символ**, не „произволен“ — това е глоб, не
+/// регулярен израз. Важно е, защото `Dir("a.txt")` не бива да намери `aXtxt`.
+fn glob_match(pattern: &str, name: &str) -> bool {
+    // Работим с байтове: `?` трябва да е 1 СИМВОЛ, не 1 байт. Затова
+    // свеждаме до `Vec<char>` — имената в пясъчника обикновено са ASCII,
+    // но Unicode имена (кирилица) се срещат.
+    let p: Vec<char> = pattern.chars().flat_map(|c| c.to_lowercase()).collect();
+    let s: Vec<char> = name.chars().flat_map(|c| c.to_lowercase()).collect();
+
+    let mut pi = 0usize; // позиция в шаблона
+    let mut si = 0usize; // позиция в името
+    let mut star: Option<usize> = None; // индекс на последния `*` в шаблона
+    let mut resume = 0usize; // позиция в името, от която да продължим след `*`
+
+    while si < s.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == s[si]) {
+            pi += 1;
+            si += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = Some(pi);
+            resume = si;
+            pi += 1;
+        } else if let Some(st) = star {
+            // Неуспех — връщаме се след `*` и мърдаме името с една стъпка.
+            pi = st + 1;
+            resume += 1;
+            si = resume;
+        } else {
+            return false;
+        }
+    }
+    // Остатъкът от шаблона трябва да е само `*`.
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
 }
 
 // ---------------------------------------------------------------------------
@@ -727,6 +1059,10 @@ impl FileTable {
 /// дава `s=""`, `len=0`. Затова за binary низове се ползва `String * N`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinType {
+    /// 1 байт, unsigned. **Измерено в Excel:** `Dim b As Byte` →
+    /// `Len(b)` = 1. Преди `Byte` се мапваше към `Integer` (2 байта) —
+    /// грешно: `Get #f, , b` прескачаше 2 байта и `Loc` се местеше с 2.
+    Byte,
     /// 2 байта, little-endian signed.
     Integer,
     /// 4 байта, little-endian signed.
@@ -747,6 +1083,7 @@ impl BinType {
     /// Колко байта заема типът.
     pub fn len(self) -> usize {
         match self {
+            BinType::Byte => 1,
             BinType::Integer => 2,
             BinType::Long => 4,
             BinType::Double => 8,
@@ -774,7 +1111,7 @@ impl BinType {
             "single" => Some(BinType::Single),
             "boolean" => Some(BinType::Boolean),
             "date" => Some(BinType::Date),
-            "byte" => Some(BinType::Integer), // 1 byte, but VBA stores it in 2
+            "byte" => Some(BinType::Byte),
             _ => None,
         }
     }
@@ -1018,6 +1355,7 @@ pub fn bin_type_of_value(v: &VbaValue) -> BinType {
 /// Байтове → `VbaValue` според типа (little-endian, както в VBA).
 pub fn bytes_to_value(buf: &[u8], ty: BinType) -> VbaValue {
     match ty {
+        BinType::Byte => VbaValue::Int(buf.first().copied().unwrap_or(0) as i64),
         BinType::Integer => {
             let mut a = [0u8; 2];
             a.copy_from_slice(&buf[..2.min(buf.len())]);
@@ -1066,6 +1404,7 @@ pub fn bytes_to_value(buf: &[u8], ty: BinType) -> VbaValue {
 /// `VbaValue` → байтове според типа (little-endian, както в VBA).
 pub fn value_to_bytes(v: &VbaValue, ty: BinType) -> Vec<u8> {
     match ty {
+        BinType::Byte => vec![(v.as_int().unwrap_or(0) & 0xFF) as u8],
         BinType::Integer => (v.as_int().unwrap_or(0) as i16).to_le_bytes().to_vec(),
         BinType::Long => (v.as_int().unwrap_or(0) as i32).to_le_bytes().to_vec(),
         BinType::Double => v.as_number().unwrap_or(0.0).to_le_bytes().to_vec(),
@@ -1225,9 +1564,9 @@ mod tests {
 
     #[test]
     fn absolute_path_outside_sandbox_is_rejected() {
-        let ft = FileTable::new(sandbox("escape"));
+        let mut ft = FileTable::new(sandbox("escape"));
         let err = ft
-            .dir("C:\\Windows\\notepad.exe")
+            .dir(Some("C:\\Windows\\notepad.exe"))
             .expect_err("must be forbidden");
         assert!(format!("{}", err).contains("sandbox"), "got: {}", err);
     }
@@ -1358,7 +1697,7 @@ mod tests {
         let mut ft = FileTable::new(sandbox("bin_new"));
         ft.open("new.dat", OpenMode::Binary, 1).unwrap();
         assert_eq!(ft.lof(1).unwrap(), 0);
-        assert_eq!(ft.dir("new.dat").unwrap(), "new.dat");
+        assert_eq!(ft.dir(Some("new.dat")).unwrap(), "new.dat");
         ft.close(1).unwrap();
         assert_eq!(ft.file_len("new.dat").unwrap(), 0);
     }
@@ -1373,9 +1712,9 @@ mod tests {
         ft.print(1, &[VbaValue::Str("x".into())], PrintSep::Newline)
             .unwrap();
         ft.close(1).unwrap();
-        assert!(ft.dir("k.txt").unwrap() == "k.txt");
+        assert!(ft.dir(Some("k.txt")).unwrap() == "k.txt");
         ft.kill("k.txt").unwrap();
-        assert_eq!(ft.dir("k.txt").unwrap(), "", "the file is deleted");
+        assert_eq!(ft.dir(Some("k.txt")).unwrap(), "", "the file is deleted");
     }
 
     /// **Измерено (ProbeKill.bas):** `Kill` на несъществуващ → **Err 53**.
@@ -1599,7 +1938,10 @@ mod tests {
             1,
             &[
                 VbaValue::Int(42),
-                VbaValue::Float(3.14),
+                // НЕ `3.14`: clippy `approx_constant` е deny и приема всяко
+                // число, близко до PI, за грешка. `2.75` е точно представим
+                // в двоично и не е константа.
+                VbaValue::Float(2.75),
                 VbaValue::Bool(true),
             ],
         )
@@ -1609,7 +1951,7 @@ mod tests {
         ft.open("f.txt", OpenMode::Input, 2).unwrap();
         let v = ft.input_values(2, 3).unwrap();
         assert_eq!(v[0], VbaValue::Int(42));
-        assert_eq!(v[1], VbaValue::Float(3.14));
+        assert_eq!(v[1], VbaValue::Float(2.75));
         assert_eq!(v[2], VbaValue::Bool(true));
     }
 
@@ -1718,8 +2060,12 @@ mod tests {
         let mut ft = FileTable::new(sandbox("dirname"));
         ft.open("y.txt", OpenMode::Output, 1).unwrap();
         ft.close(1).unwrap();
-        assert_eq!(ft.dir("y.txt").unwrap(), "y.txt");
-        assert_eq!(ft.dir("nope.txt").unwrap(), "", "missing -> empty string");
+        assert_eq!(ft.dir(Some("y.txt")).unwrap(), "y.txt");
+        assert_eq!(
+            ft.dir(Some("nope.txt")).unwrap(),
+            "",
+            "missing -> empty string"
+        );
     }
 
     // -------------------------------------------------------------------
@@ -1765,10 +2111,10 @@ mod tests {
     #[test]
     fn unrestricted_still_rejects_outside_in_restricted_mode() {
         // Контраст на горния тест: същият абсолютен път в ограничен режим.
-        let ft = FileTable::new(sandbox("still_confined"));
+        let mut ft = FileTable::new(sandbox("still_confined"));
         let outside = std::env::temp_dir().join("vba_should_not_matter.txt");
         let err = ft
-            .dir(&outside.to_string_lossy())
+            .dir(Some(&outside.to_string_lossy()))
             .expect_err("restricted mode must reject absolute paths outside");
         assert!(format!("{}", err).contains("Err#52"), "got: {}", err);
     }

@@ -104,18 +104,28 @@ End Function
     assert_eq!(got.as_int(), Some(0));
 }
 
-/// A failing command surfaces as `Err 5` — and `Err.Number` is readable,
-/// which is what real VBA error handling does with it.
+/// A failing command surfaces its **exit code as the value**, with no error.
+///
+/// Bug 50 (`_FIXED.md`): `ShellWait` used to raise `Err 5` for any non-zero
+/// exit, which made `findstr`, `diff` and `exit 1` — all *normal* outcomes —
+/// indistinguishable from a failed start. The exit code is now the result.
+///
+/// Measured: `ShellWait("cmd /c exit 7")` → `7`, `Err.Number` → `0`.
 #[test]
-fn shell_wait_failure_sets_err_number() {
+fn shell_wait_returns_the_exit_code_without_an_error() {
     let mut interp = Interp::new().allow_shell();
     interp
         .load(
             r#"
 Function Run() As Long
     On Error Resume Next
-    Run = ShellWait("cmd /c exit 7")
-    If Err.Number <> 0 Then Run = 900 + Err.Number
+    Dim c As Long
+    c = ShellWait("cmd /c exit 7")
+    If Err.Number <> 0 Then
+        Run = 900 + Err.Number
+    Else
+        Run = c
+    End If
 End Function
 "#,
         )
@@ -123,7 +133,7 @@ End Function
     let got = interp.call("Run", &[]).unwrap();
     assert_eq!(
         got.as_int(),
-        Some(905),
-        "expected Err 5 to be visible through Err.Number"
+        Some(7),
+        "a non-zero exit code is the RESULT, not an error (bug 50)"
     );
 }

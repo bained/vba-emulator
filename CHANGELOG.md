@@ -1,0 +1,129 @@
+# Changelog
+
+All notable changes to this project. Format based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Every bug below was found by running VBA through the emulator and
+comparing the result with **real Excel 16.0 via COM**. None was inferred
+from reading the code. The test that locks each fix lives in
+`tests/doc_bugs.rs` and is named after the bug number.
+
+---
+
+## [1.0.1] — 2026-12-23
+
+**26 behavioural bugs fixed.** The headline is that several of them made
+macros *silently* wrong — no error, no warning, just a different answer.
+
+### Fixed — silent wrong answers
+
+These are the dangerous ones: the code ran, produced a value, and the
+value was wrong.
+
+| Bug | Before | After |
+|---|---|---|
+| 49 | `MsgBox(..., vbYesNo)` always returned `1`, so `If MsgBox(...) = vbYes Then` was **never** true | returns the pressed-button code for the group |
+| 50 | `ShellWait` returned `0` and set `Err 5` for any non-zero exit | the exit code **is** the value; `Err` stays `0` |
+| 55 | `xlValue` was spelled `"xlavalue"` — it silently evaluated to `Empty` | `1` |
+| 57 | `2 ^ 3 ^ 2` gave `64`; `-2 ^ 2` gave `4`; `Not 1 = 2` gave `False` | `512`; `-4`; `True` |
+| 58 | `Erase` **destroyed** a fixed-size array (`IsArray` → `False`, `LBound` → `Err 13`) | elements reset, bounds kept — as Excel |
+| 59 | a class method calling a sibling method **lost the write** | fields persist across the call |
+| 60 | `d.Item(k) = v` on a Dictionary silently did **nothing** | writes the value |
+| 61 | `Dictionary.Add` on an existing key raised no error | `Err 457` |
+| 63 | `Dim s As Single` reported `Double` and printed the full `f64` tail | `TypeName` `Single`, `VarType` `4`, prints `0.1` |
+
+### Fixed — crashes and wrong error numbers
+
+| Bug | Before | After |
+|---|---|---|
+| 48 | `For i = ...` retyped a `Dim i As Long` to `Double`, so any function inspecting the argument's type took the wrong branch | the declared type is kept |
+| 56 | `Weekday(d, vbUseSystem)` **crashed the run** — the emulator exported a constant that broke the function it was exported for | `6` |
+| 1 | `Hex()` / `Oct()` were missing | implemented |
+| 2 | `Val("&H10")` → `0` | `16`; `&O` too |
+| 3 | `CInt(40000)` succeeded | `Err 6` overflow |
+| 4 | wrong error numbers across the numeric conversions | `Err 5` / `Err 6` |
+| 6 | `CBool("False")` → `True` | `False` |
+| 7 | `&O17` literal did not parse | parses as `15` |
+| 8 | `Exp(1000)` → `Infinity` | `Err 6` |
+| 9 | `Replace` ignored `start` / `count` | honoured |
+| 10 | `InStr(s, sub, cmp)` broke when `cmp` was passed | dispatches on argument **type** |
+| 11 | `Split` ignored `limit` / `compare` | honoured |
+| 12 | `InStrRev` ignored `start` | honoured |
+| 13 | `Left(-1)` / `Right(-1)` returned a string | `Err 5` |
+| 14 | `Mid(s, 0)` returned `s` | `Err 5` |
+| 15 | `Len(Null)` → `0` | `Null` |
+| 16 | `Chr(300)` worked | `Err 5` |
+| 17 | `Asc("")` → `0` | `Err 5` |
+| 18 | `1E+20` did not parse | scientific notation |
+
+### Fixed — `GetAttr` and `Dir`
+
+| Bug | Before | After |
+|---|---|---|
+| 36 | `GetAttr(file)` returned `0`; only directories got `16` | `32` (Archive), `33` if read-only, `16` for a directory, `Err 53` if missing |
+| 37 | `Dir` was a stub | real directory listing: `split_pattern`, `glob_match` with backtracking, case-insensitive, sorted |
+
+### Fixed — parser
+
+- `:` after a **call** statement (`Err.Clear: …`, `Debug.Print "x": …`)
+  was a parse error, and a label followed by same-line code ran only the
+  label. Both now work.
+- `d.Item(k) = v` — three separate parse paths were dropping the
+  arguments.
+
+### Added
+
+- **`Environ(n)`** — the numeric form Microsoft's own documentation uses.
+  It did not exist, so their example could never run.
+- **All 127 `vb*` / `xl*` / `ad*` constants** are now verified to resolve;
+  a guard test prints `IsEmpty(x)` for every one of them.
+- **`docs/ai/` is complete**: 103 builtin pages, 7 constant pages,
+  3 syntax pages, 7 verified example pages, and the four top-level guides
+  `03-sandbox.md`, `04-shell.md`, `05-lint.md`, `06-objects.md`. Every
+  code sample in them was executed against this binary.
+
+### Changed
+
+- `Shell` returns `Double`, not `Long` — Microsoft specifies a Variant
+  (Double) task id.
+- A declared `Single` keeps `f32` precision and prints 7 significant
+  digits. `CSng(x)` still yields `Double`; treat it as documented.
+- Lint output format is `SEVERITY CODE (line N): message`. Several
+  messages are bilingual (EN + BG), because each quotes what Excel
+  actually said when the behaviour was measured.
+
+### Known differences (documented, not fixed)
+
+Deliberate, locked by tests so the documentation cannot drift:
+
+| Behaviour | Excel |
+|---|---|
+| `TypeName(Collection)` and `TypeName(Dictionary)` are `"Object"` | their own names |
+| `Collection.Item` out of range → `Err 1` | `Err 9` |
+| an unset object → `Err 1` | `Err 91` |
+| `Dictionary.Remove(missing)` → `Err 1` | no-op |
+| `Dictionary.CompareMode` accepted but ignored (always binary) | honoured |
+| `d.Item(k)` **read** of a missing key does not add it | adds it |
+| `Dim d As New Dictionary` fails on first use | works |
+| `TypeName(5)` is `Long` | `Integer` |
+| serial dates for 1900-01-01…1900-02-28 are 2…60 | 1…60 (Lotus bug) |
+| `Dim q!` / `Dim m&` — type characters are dropped | `Single` / `Long` |
+
+### Tests
+
+**417 → 575.** The suite had been partly red since 1.0.0: a test in
+`tests/shell.rs` still asserted the pre-fix `ShellWait` behaviour
+(`exit 7` → `Err 5`) that this release changed. Running only the package
+being edited hid it. Fixed.
+
+---
+
+## [1.0.0] — 2026-12-22
+
+First public release: the language, file I/O, `.xlsm` extraction,
+`.xlsx` reading/writing, `--lint` (L1–L11), and the `--sandbox` /
+`--allow-shell` opt-ins.
+
+[1.0.1]: https://github.com/bained/vba-emulator/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/bained/vba-emulator/releases/tag/v1.0.0

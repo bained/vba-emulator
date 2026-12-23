@@ -30,10 +30,10 @@ docs/ai/
 ├── 00-overview.md    ← what the tool is, in 2 minutes
 ├── 01-installation.md
 ├── 02-cli.md         ← every flag, every exit code
-├── 03-sandbox.md
-├── 04-shell.md
-├── 05-lint.md
-├── 06-objects.md
+├── 03-sandbox.md     ← file access, `%TEMP%\vba_sandbox`
+├── 04-shell.md       ← `Shell`/`ShellWait`, `--allow-shell`
+├── 05-lint.md        ← the 11 rules L1–L11
+├── 06-objects.md     ← Collection, Dictionary, class modules
 ├── syntax/           ← statements, operators, keywords
 ├── builtins/         ← one file per function, grouped by topic
 │   ├── math/  strings/  dates/  typecheck/
@@ -78,5 +78,5 @@ manual for now.
 
 ## Version
 
-Written for `vba-emulator 1.0.0`. If a file contradicts the binary, the
+Written for `vba-emulator 1.0.1`. If a file contradicts the binary, the
 binary wins — please open an issue.

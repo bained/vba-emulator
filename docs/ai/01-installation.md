@@ -5,7 +5,7 @@ Two ways to get the emulator. Neither needs Excel.
 ## Option A — download the binary (no Rust, no build)
 
 1. Open https://github.com/bained/vba-emulator/releases/latest
-2. Download `vba-emulator-1.0.0-windows-x86_64.zip`
+2. Download `vba-emulator-1.0.1-windows-x86_64.zip`
 3. Unzip it anywhere. It contains `vba-emulator.exe` plus `docs/` and
    `examples/`.
 4. Run it from that folder:
@@ -20,7 +20,7 @@ to a folder that already is.
 ### Verify the download
 
 ```
-powershell -Command "(Get-FileHash .\vba-emulator-1.0.0-windows-x86_64.zip -Algorithm SHA256).Hash"
+powershell -Command "(Get-FileHash .\vba-emulator-1.0.1-windows-x86_64.zip -Algorithm SHA256).Hash"
 ```
 
 Compare with the digest on the release page.
@@ -56,7 +56,7 @@ cargo install --path .
 
 ```
 $ vba-emulator --version
-vba-emulator 1.0.0
+vba-emulator 1.0.1
 
 $ vba-emulator examples/01-basics/hello.vba
 Sum 1..10 = 55

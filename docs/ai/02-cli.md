@@ -8,7 +8,7 @@ vba-emulator --lint [--strict] <file.vba>
 The first positional argument is the VBA source file. The optional
 second one is the procedure to run — it defaults to `Main`.
 
-Verified behaviour of `vba-emulator 1.0.0`.
+Verified behaviour of `vba-emulator 1.0.1`.
 
 ## Options
 
@@ -21,7 +21,7 @@ Verified behaviour of `vba-emulator 1.0.0`.
 | `--sandbox off` | Full file system access. Accepts `none` too. |
 | `--sandbox=<value>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.0` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.1` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -107,12 +107,12 @@ $ vba-emulator --lint good.vba
 OK: no issues found
 
 $ vba-emulator --lint bad.vba
-L2:12: undeclared variable `x` in `Main` (module has `Option Explicit`)
+ERROR L2 (line 12): undeclared variable `x` in `Main` (module has `Option Explicit`)
 exit code 1
 ```
 
-One line per issue: `CODE:line: message`. See [05-lint.md](05-lint.md)
-for the 11 rules.
+One line per issue: `SEVERITY CODE (line N): message`. See
+[05-lint.md](05-lint.md) for the 11 rules.
 
 `--lint` does **not execute** the file. It is safe on untrusted code —
 no `Shell`, no file I/O, no side effects. Use it as the first check.

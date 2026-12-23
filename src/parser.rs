@@ -37,6 +37,25 @@ pub struct Parser {
     /// Без това и двете изглеждат като „голо име на собствен ред“ — и ако ги
     /// третираме винаги като извикване, `= True` се поглъща като аргумент.
     known_subs: std::collections::HashSet<String>,
+    /// Имена (lowercase) на **реферираните** labels — целите на `GoTo` и
+    /// `On Error GoTo`, събрани с lookahead от целия модул.
+    ///
+    /// Защо е нужно: `Ident ':'` в началото на statement е **двусмислено**.
+    ///
+    /// | Код | Значение |
+    /// |---|---|
+    /// | `Skip:` | label |
+    /// | `a = 1: b = 2` | две присвоявания, разделени с `:` |
+    ///
+    /// Преди тази проверка ВСЕКИ `Ident ':'` ставаше label, значи
+    /// `a = 1: b = 2` се разпадаше на `a` (label) + `= 1` (невалидно) —
+    /// реален бъг, намерен при `docs/ai/builtins/files/`.
+    ///
+    /// Правилото: **label ⇔ името е реферирано от `GoTo` някъде в модула**.
+    /// VBA изисква целта на `GoTo` да съществува, значи в реален код всяка
+    /// истинска label е реферирана. Неизползвана label (`Dead:`) се приема
+    /// като присвояване и кодът след нея на същия ред работи.
+    labels: std::collections::HashSet<String>,
 }
 
 /// Събира имената (lowercase) на `Sub` процедурите в потока от токени.
@@ -72,6 +91,30 @@ fn collect_sub_names(tokens: &[Token]) -> std::collections::HashSet<String> {
     }
     out
 }
+/// Събира имената (lowercase) на **реферираните** labels в потока от токени.
+///
+/// Реферирани = цели на `GoTo <име>` и `On Error GoTo <име>`. `GoTo 0` се
+/// пропуска (това е "изключи грешника", не label).
+///
+/// Използва се, за да различи `Skip:` (label) от `a = 1: b = 2` (две
+/// присвоявания). Виж полето `Parser::labels`.
+fn collect_goto_targets(tokens: &[Token]) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for i in 0..tokens.len() {
+        if let Token::Keyword(Keyword::GoTo) = tokens[i] {
+            match tokens.get(i + 1) {
+                // `GoTo <име>`
+                Some(Token::Ident(name)) => {
+                    out.insert(name.to_lowercase());
+                }
+                // `GoTo 0` — изключване на грешника, не е label.
+                Some(Token::Int(_)) => {}
+                _ => {}
+            }
+        }
+    }
+    out
+}
 
 /// Извлича името на Enum от константите, добавени след `before`.
 ///
@@ -97,6 +140,7 @@ impl Parser {
             tokens,
             pos: 0,
             known_subs: std::collections::HashSet::new(),
+            labels: std::collections::HashSet::new(),
         }
     }
 
@@ -111,6 +155,7 @@ impl Parser {
         // телата: `Inner` на собствен ред е извикване, а `TryMoneyValue` на
         // собствен ред е израз. Правим го с лек lookahead преди парсването.
         self.known_subs = collect_sub_names(&self.tokens);
+        self.labels = collect_goto_targets(&self.tokens);
 
         // .cls header: `VERSION 1.0 CLASS`
         if self.is_kw(Keyword::Version) {
@@ -374,6 +419,9 @@ impl Parser {
     /// Ако `e` е достъп до член (`obj.Prop`, `obj.method(...)` или
     /// квалифицирано име `obj.method` от `parse_postfix`), връща
     /// `(object, member)` — за `MemberAssign` (Property Let/Set).
+    ///
+    /// ⚠️ **Изхвърля аргументите** (`obj.Item(k)` → `(obj, "Item")`). Затова
+    /// `d.Item(k) = v` губеше ключа. За пълен вариант виж `member_parts_args`.
     fn member_parts(e: Expr) -> Option<(Expr, String)> {
         match e {
             Expr::Member { target, member } => Some((*target, member)),
@@ -383,6 +431,55 @@ impl Parser {
                 let dot = name.rfind('.')?;
                 let (obj, member) = (&name[..dot], &name[dot + 1..]);
                 Some((Expr::Var(obj.to_string()), member.to_string()))
+            }
+            _ => None,
+        }
+    }
+
+    /// `obj.member[(args)] = value` → `MemberAssign`.
+    ///
+    /// **Защо пази аргументите:** `d.Item("Key") = 9` трябва да пише под
+    /// ключа, не свойство наречено `Item`. Когато има аргументи, ги слагаме
+    /// в `object` като `MemberCall { target, member, args }` — интерпретаторът
+    /// вижда точно това и разбира за кой ключ става дума
+    /// (`Stmt::MemberAssign` → Dictionary-клонът).
+    fn member_assign_from(obj: Expr, value: Expr) -> Option<Stmt> {
+        let (object, member, args) = Self::member_parts_args(obj)?;
+        let object = if args.is_empty() {
+            object
+        } else {
+            Expr::MemberCall {
+                target: Box::new(object),
+                member: member.clone(),
+                args,
+            }
+        };
+        Some(Stmt::MemberAssign {
+            object,
+            member,
+            value,
+            is_set: false,
+        })
+    }
+
+    /// Като `member_parts`, но **пази аргументите**.
+    ///
+    /// `obj.Item(k) = v` дава `(Var("obj"), "Item", [k])`. Без тях записът по
+    /// ключ в Dictionary беше невъзможен: `d.Item("Key") = 9` ставаше
+    /// `MemberAssign { member: "Item" }` и пишеше свойство наречено `Item`,
+    /// вместо стойността под ключа. Виж `_FIXED.md`, бъг 60.
+    fn member_parts_args(e: Expr) -> Option<(Expr, String, Vec<Expr>)> {
+        match e {
+            Expr::Member { target, member } => Some((*target, member, Vec::new())),
+            Expr::MemberCall {
+                target,
+                member,
+                args,
+            } => Some((*target, member, args)),
+            Expr::Call { name, args } => {
+                let dot = name.rfind('.')?;
+                let (obj, member) = (&name[..dot], &name[dot + 1..]);
+                Some((Expr::Var(obj.to_string()), member.to_string(), args))
             }
             _ => None,
         }
@@ -1421,9 +1518,39 @@ impl Parser {
                 is_set,
             });
         }
-        // `obj.Prop = v`
+        // `obj.Prop = v` и `obj.Item(k) = v`
         if self.maybe_op(Op::Dot) {
             let member = self.expect_ident()?;
+            // ⚠️ `d.Item(k) = v` — Dictionary запис по ключ. Без това
+            // `expect_op(Eq)` гърмеше на `(` и парсерът падаше към път, който
+            // ИЗХВЪРЛЯ аргументите → `MemberAssign { member: "Item" }`, т.е.
+            // пишеше се свойство наречено `Item` (тих no-op).
+            // Виж `_FIXED.md`, бъг 60.
+            if self.is_op(Op::LParen) {
+                self.bump();
+                let mut args = Vec::new();
+                if !self.maybe_op(Op::RParen) {
+                    loop {
+                        args.push(self.parse_expr()?);
+                        if !self.maybe_op(Op::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect_op(Op::RParen)?;
+                }
+                self.expect_op(Op::Eq)?;
+                let value = self.parse_expr()?;
+                return Ok(Stmt::MemberAssign {
+                    object: Expr::MemberCall {
+                        target: Box::new(Expr::Var(target)),
+                        member: member.clone(),
+                        args,
+                    },
+                    member,
+                    value,
+                    is_set,
+                });
+            }
             self.expect_op(Op::Eq)?;
             let value = self.parse_expr()?;
             return Ok(Stmt::MemberAssign {
@@ -1443,11 +1570,18 @@ impl Parser {
     }
 
     fn parse_ident_stmt(&mut self) -> VbaResult<Stmt> {
-        // `Label:` — идентификатор, последван от ':'
+        // `Label:` — идентификатор, последван от ':', **но само ако е цел на
+        // `GoTo`** (виж `Parser::labels`). Иначе `a = 1: b = 2` се разпада на
+        // `a` (label) + `= 1` — реален бъг, намерен при файловата група.
         if matches!(self.peek2(), Token::Op(Op::Colon)) {
-            let name = self.expect_ident()?;
-            self.bump(); // :
-            return Ok(Stmt::Label { name });
+            if let Token::Ident(name) = self.peek() {
+                if self.labels.contains(&name.to_lowercase()) {
+                    let name = name.clone();
+                    self.bump(); // име
+                    self.bump(); // :
+                    return Ok(Stmt::Label { name });
+                }
+            }
         }
         if matches!(self.peek2(), Token::Op(Op::Eq)) {
             let target = self.expect_ident()?;
@@ -1518,14 +1652,8 @@ impl Parser {
                 self.pos = save;
                 if let Ok(obj) = self.parse_postfix() {
                     if self.maybe_op(Op::Eq) {
-                        if let Some((object, member)) = Self::member_parts(obj) {
-                            let value = self.parse_expr()?;
-                            return Ok(Stmt::MemberAssign {
-                                object,
-                                member,
-                                value,
-                                is_set: false,
-                            });
+                        if let Some(stmt) = Self::member_assign_from(obj, self.parse_expr()?) {
+                            return Ok(stmt);
                         }
                     }
                 }
@@ -1536,14 +1664,8 @@ impl Parser {
             self.pos = save;
             let expr = self.parse_postfix()?;
             if self.maybe_op(Op::Eq) {
-                if let Some((object, member)) = Self::member_parts(expr) {
-                    let value = self.parse_expr()?;
-                    return Ok(Stmt::MemberAssign {
-                        object,
-                        member,
-                        value,
-                        is_set: false,
-                    });
+                if let Some(stmt) = Self::member_assign_from(expr, self.parse_expr()?) {
+                    return Ok(stmt);
                 }
                 return Err(VbaError::parse_at(
                     self.pos,
@@ -1564,14 +1686,8 @@ impl Parser {
                         let value = self.parse_expr()?;
                         return Ok(Stmt::Assign { target, value });
                     }
-                    if let Some((object, member)) = Self::member_parts(obj) {
-                        let value = self.parse_expr()?;
-                        return Ok(Stmt::MemberAssign {
-                            object,
-                            member,
-                            value,
-                            is_set: false,
-                        });
+                    if let Some(stmt) = Self::member_assign_from(obj, self.parse_expr()?) {
+                        return Ok(stmt);
                     }
                 }
             }
@@ -1605,7 +1721,7 @@ impl Parser {
                 }
             } else if !matches!(
                 self.peek(),
-                Token::Newline | Token::Eof | Token::Op(Op::Dot)
+                Token::Newline | Token::Eof | Token::Op(Op::Dot) | Token::Op(Op::Colon)
             ) {
                 loop {
                     args.push(self.parse_call_arg()?);
@@ -1621,14 +1737,8 @@ impl Parser {
                 self.pos = save;
                 let expr = self.parse_postfix()?;
                 if self.maybe_op(Op::Eq) {
-                    let value = self.parse_expr()?;
-                    if let Some((object, member)) = Self::member_parts(expr) {
-                        return Ok(Stmt::MemberAssign {
-                            object,
-                            member,
-                            value,
-                            is_set: false,
-                        });
+                    if let Some(stmt) = Self::member_assign_from(expr, self.parse_expr()?) {
+                        return Ok(stmt);
                     }
                     return Err(VbaError::parse_at(
                         self.pos,
@@ -1728,7 +1838,11 @@ impl Parser {
                     }
                     self.expect_op(Op::RParen)?;
                 }
-            } else if !matches!(self.peek(), Token::Newline | Token::Eof) {
+            // `:` също слага край (иначе `Disk.Item(1), 2: Foo` не спира).
+            } else if !matches!(
+                self.peek(),
+                Token::Newline | Token::Eof | Token::Op(Op::Colon)
+            ) {
                 loop {
                     args.push(self.parse_call_arg()?);
                     if !self.maybe_op(Op::Comma) {
@@ -1754,7 +1868,10 @@ impl Parser {
                 self.expect_op(Op::RParen)?;
             }
             Ok(Stmt::CallStmt { name, args })
-        } else if matches!(self.peek(), Token::Newline | Token::Eof) {
+        } else if matches!(
+            self.peek(),
+            Token::Newline | Token::Eof | Token::Op(Op::Colon)
+        ) {
             // ВАЖНО: голо име БЕЗ аргументи и БЕЗ `(` е извикване САМО ако е
             // дефиниран `Sub` (или вграден statement-подобен builtin).
             //
@@ -1815,9 +1932,12 @@ impl Parser {
             //   `If c Then Debug.Print "a" Else Debug.Print "b"`
             // гърми с "unexpected token in expression: Keyword(Else)" — `Else`
             // влиза в `parse_expr()`. Едноредовият `If ... Else` е валиден VBA.
+            //
+            // `:` също е край — `Debug.Print "a": Debug.Print "b"` (намерено
+            // при файловата група). Без това `:` влиза в `parse_expr()`.
             if matches!(
                 self.peek(),
-                Token::Newline | Token::Eof | Token::Keyword(Keyword::Else)
+                Token::Newline | Token::Eof | Token::Keyword(Keyword::Else) | Token::Op(Op::Colon)
             ) {
                 break;
             }
@@ -2064,14 +2184,16 @@ impl Parser {
         })
     }
 
-    /// Парсва `Erase arr` — изчиства масив (прави го Empty).
+    /// Парсва `Erase arr` — изчиства масив.
+    ///
+    /// Издава `Stmt::Erase` (не `Assign Empty`), защото семантиката зависи
+    /// от това дали масивът е фиксиран: фиксираният запазва границите и
+    /// нулира елементите, динамичният се освобождава. Виж `ast::Stmt::Erase`.
     fn parse_erase(&mut self) -> VbaResult<Stmt> {
         self.expect_keyword(Keyword::Erase)?;
         let target = self.expect_ident()?;
-        Ok(Stmt::Assign {
-            target,
-            value: Expr::Empty,
-        })
+        // `Erase a, b` — VBA допуска списък; тук само първият (документирано).
+        Ok(Stmt::Erase { target })
     }
 
     fn parse_do(&mut self) -> VbaResult<Stmt> {
@@ -2430,8 +2552,47 @@ impl Parser {
         self.parse_binary(0)
     }
 
+    /// Приоритетно изкачване (precedence climbing).
+    ///
+    /// ## Таблица (learn.microsoft.com, Operator precedence)
+    ///
+    /// | Ниво | Оператори | Асоциативност |
+    /// |---|---|---|
+    /// | 10 | `^` | **дясна** — виж `parse_power` |
+    /// | 9 | `*` `/` | лява |
+    /// | 8 | `\` | лява |
+    /// | 7 | `Mod` | лява |
+    /// | 6 | `+` `-` | лява |
+    /// | 5 | `&` | лява |
+    /// | 4 | `=` `<>` `<` `<=` `>` `>=` `Is` `Like` | лява |
+    /// | 3 | `Not` | **унарен, обгражда цялото сравнение** |
+    /// | 2 | `And` | лява |
+    /// | 1 | `Or` | лява |
+    /// | 0 | `Xor` | лява |
+    ///
+    /// ⚠️ **`Not` е логически оператор и стои ПОД сравненията** — така
+    /// `Not 1 = 2` е `Not (1 = 2)`, а не `(Not 1) = 2`. Преди тук беше
+    /// унарен на ниво `parse_unary` и даваше грешен резултат (измерено:
+    /// `Not 1 = 2` → `False`, VBA → `True`). Виж `_FIXED.md`, бъг 57.
+    ///
+    /// Забележка: `Xor` в VBA е **между** `Or` и `Eqv`; тук `Xor` е най-
+    /// ниското ниво, защото `Eqv`/`Imp` не се поддържат.
     fn parse_binary(&mut self, min_bp: u8) -> VbaResult<Expr> {
-        let mut lhs = self.parse_unary()?;
+        // `Not` се хваща тук, преди изкачването: обгражда цял `parse_binary(3)`
+        // и така сравненията вътре се оценяват първи.
+        //
+        // ВАЖНО: резултатът НЕ се връща направо — `Not a = b And c` трябва
+        // да продължи с `And` във външния цикъл. Затова само подменяме `lhs`.
+        let mut lhs = if min_bp <= NOT_BP && self.is_kw(Keyword::Not) {
+            self.bump();
+            let e = self.parse_binary(NOT_BP + 1)?;
+            Expr::Unary {
+                op: UnOp::Not,
+                operand: Box::new(e),
+            }
+        } else {
+            self.parse_unary()?
+        };
         loop {
             let (op, bp) = match self.peek_binop() {
                 Some(x) => x,
@@ -2447,10 +2608,49 @@ impl Parser {
         Ok(lhs)
     }
 
+    /// `операнд ('^' операнд)*` — **дясно-асоциативно**, най-висок приоритет.
+    ///
+    /// `2 ^ 3 ^ 2` е `2 ^ (3 ^ 2)` = **512** (преди даваше 64 — ляво-асоциативно).
+    ///
+    /// ⚠️ `^` е **единственият** оператор, който не живее в `peek_binop` —
+    /// там би станал ляво-асоциативен. Ако някога добавиш `^` в
+    /// `peek_binop`, този тест ще падне: `bug57_pow_is_right_associative`.
+    fn parse_power(&mut self) -> VbaResult<Expr> {
+        let base = self.parse_postfix()?;
+        if self.is_op(Op::Caret) {
+            self.bump();
+            let exp = self.parse_power()?; // рекурсия надясно
+            return Ok(Expr::Binary {
+                op: BinOp::Pow,
+                left: Box::new(base),
+                right: Box::new(exp),
+            });
+        }
+        Ok(base)
+    }
+
+    /// Унарен `-` и `+`.
+    ///
+    /// ## Приоритет (learn.microsoft.com, Operator precedence)
+    ///
+    /// | Израз | VBA | Преди тук |
+    /// |---|---|---|
+    /// | `-2 ^ 2` | **-4** (`^` е над унарния минус) | 4 ❌ |
+    ///
+    /// Затова унарният минус вика `parse_power`, а не `parse_unary`:
+    ///
+    /// ```text
+    /// -2 ^ 2   →  -(2 ^ 2)      (Binary[Pow] вътре в Unary[Neg])
+    /// ```
+    ///
+    /// ⚠️ **`Not` НЕ е тук.** В VBA `Not` е **логически** оператор и стои
+    /// **под** сравненията: `Not 1 = 2` е `Not (1 = 2)` = `True`. Затова
+    /// се обработва в `parse_binary` на ниво `NOT_BP`.
     fn parse_unary(&mut self) -> VbaResult<Expr> {
         if self.is_op(Op::Minus) {
             self.bump();
-            let e = self.parse_unary()?;
+            // `-2 ^ 2` = -(2^2): операндът минава през `parse_power`.
+            let e = self.parse_power()?;
             return Ok(Expr::Unary {
                 op: UnOp::Neg,
                 operand: Box::new(e),
@@ -2460,15 +2660,9 @@ impl Parser {
             self.bump();
             return self.parse_unary();
         }
-        if self.is_kw(Keyword::Not) {
-            self.bump();
-            let e = self.parse_unary()?;
-            return Ok(Expr::Unary {
-                op: UnOp::Not,
-                operand: Box::new(e),
-            });
-        }
-        self.parse_postfix()
+        // ВАЖНО: `parse_power`, не `parse_postfix` — иначе `2 ^ 3` никога не
+        // стига до обработката на `^` (тя живее само в `parse_power`).
+        self.parse_power()
     }
 
     fn parse_postfix(&mut self) -> VbaResult<Expr> {
@@ -2487,9 +2681,24 @@ impl Parser {
         //     `Cells(1, 1).Value`, `Me.Range("A1").EntireRow`.
         loop {
             // `(...)` след извикване (`Foo()(i)`), след индексиране
-            // (`d("k")("k2")` — Dictionary, върнат от Dictionary), With-relative
-            // член (`.Fields(j)`) или With-relative начало (`.Cells(1, 1)`).
-            // `parse_primary` вече е консумирал `.name` (или име).
+            // (`d("k")("k2")` — Dictionary, върнат от Dictionary), след
+            // `.member` (`d.Items(0)`… виж по-долу) или след израз в скоби.
+            //
+            // ВАЖНО: `Expr::Var(..)` СЪЗНАТЕЛНО НЕ е в списъка.
+            //
+            // Преди тук имаше `|| matches!(&e, Expr::Var(n) if n.starts_with('.'))`
+            // — „With-relative име е callable“. Това беше **мъртъв код**, защото
+            // `parse_primary` обработва `Op(Dot)` отделно (виж `Token::Op(Op::Dot)`
+            // там) и връща `MemberCall` директно, без да минава през
+            // `postfix_from`. Затова клонът никога не се изпълняваше за
+            // `.Item("k")`, но СЕ изпълняваше за обикновено име:
+            //
+            //   `Err.Clear "..."`-подобна форма без скоби, последвана от ред,
+            //   започващ със скоба: `Err.Clear: (a) = 1` → `Err.Clear (a = 1)`
+            //   → `unexpected token in expression: Op(Colon)`.
+            //
+            // Без `Var(..)` (и с изключването по-долу) скобата остава за
+            // следващия statement и двоеточието работи.
             let callable = matches!(
                 e,
                 Expr::Call { .. }
@@ -2497,7 +2706,10 @@ impl Parser {
                     | Expr::Member { .. }
                     | Expr::Index { .. }
                     | Expr::Paren(_)
-            ) || matches!(&e, Expr::Var(n) if n.starts_with('.'));
+            );
+            // Име без изреждане пред скобата е **индексиране** (`a(i)`), а то
+            // се обработва от `expr_after_name` / `Ident` клона. Тук НЕ бива
+            // да го пипаме — иначе скоба от следващ statement се гълта.
             if self.is_op(Op::LParen) && callable {
                 self.bump();
                 let mut idx = Vec::new();
@@ -2806,9 +3018,12 @@ impl Parser {
 
     fn peek_binop(&self) -> Option<(BinOp, u8)> {
         match self.peek() {
+            // Нива по learn.microsoft.com (Operator precedence), от най-високо.
+            // `Not` (3) и `^` (10) не са тук — те не са обикновени бинарни
+            // оператори с лява асоциативност.
+            Token::Keyword(Keyword::Xor) => Some((BinOp::Xor, 0)),
             Token::Keyword(Keyword::Or) => Some((BinOp::Or, 1)),
-            Token::Keyword(Keyword::Xor) => Some((BinOp::Xor, 2)),
-            Token::Keyword(Keyword::And) => Some((BinOp::And, 3)),
+            Token::Keyword(Keyword::And) => Some((BinOp::And, 2)),
             Token::Op(Op::Eq) => Some((BinOp::Eq, 4)),
             Token::Op(Op::Ne) => Some((BinOp::Ne, 4)),
             Token::Op(Op::Lt) => Some((BinOp::Lt, 4)),
@@ -2825,11 +3040,19 @@ impl Parser {
             Token::Op(Op::Backslash) => Some((BinOp::IntDiv, 8)),
             Token::Op(Op::Star) => Some((BinOp::Mul, 9)),
             Token::Op(Op::Slash) => Some((BinOp::Div, 9)),
-            Token::Op(Op::Caret) => Some((BinOp::Pow, 10)),
+            // `^` НЕ е тук: `parse_power` го обработва с дясна асоциативност
+            // (`2 ^ 3 ^ 2` = 512, не 64). Ако се появи и тук, `parse_binary`
+            // щеше да го вземе най-напред и да го направи ляво-асоциативен.
             _ => None,
         }
     }
 }
+
+/// Ниво на `Not` в приоритета — **между** сравненията (4) и `And` (2).
+///
+/// learn.microsoft.com (Operator precedence) слага `Not` в логическата
+/// група, а не при унарните оператори. Затова `Not a = b` е `Not (a = b)`.
+const NOT_BP: u8 = 3;
 
 fn combine_binop(op: BinOp, left: Expr, right: Expr) -> Expr {
     Expr::Binary {

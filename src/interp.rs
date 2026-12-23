@@ -73,6 +73,27 @@ pub struct Interp {
     /// стойности. Типът се знае само от `Dim` декларацията, затова го
     /// запомняме тук при `Stmt::Dim`.
     var_types: std::collections::HashMap<String, String>,
+    /// Имена на **фиксираните** масиви (`Dim a(1 To 3)`, `Dim b(10)`).
+    ///
+    /// **Защо е нужно:** `Erase` се държи различно за двата вида
+    /// (learn.microsoft.com, Erase statement):
+    ///
+    /// * фиксиран → границите остават, елементите се нулират;
+    /// * динамичен → паметта се освобождава (`ReDim` е задължителен след това).
+    ///
+    /// `Env` пази само стойности, а `VbaValue::Array` не помни дали е бил
+    /// фиксиран. Затова записваме имената при `Dim` с `bounds`.
+    ///
+    /// ⚠️ Знае се, че това е приближение: два различни `Dim`-а на едно и също
+    /// име в различни процедури делят един запис. За практически код
+    /// (масивът е локален за процедурата) разликата не се вижда; ако някога
+    /// потрябва точност — картата трябва да е по рамка.
+    fixed_arrays: std::collections::HashSet<String>,
+    /// Кои обекти вече имат активен frame в стека (за да не си пишат
+    /// взаимно полетата при вложено извикване метод→метод).
+    ///
+    /// Виж бележката при записването на полетата в `call_method_key`.
+    class_frames: Vec<usize>,
     /// Разрешено ли е `Shell` да стартира процеси.
     ///
     /// **По подразбиране `false`.** Това е съзнателно: `Shell` е
@@ -161,6 +182,8 @@ impl Interp {
             on_error: None,
             files,
             var_types: std::collections::HashMap::new(),
+            fixed_arrays: std::collections::HashSet::new(),
+            class_frames: Vec::new(),
             // Сигурното по подразбиране. Виж док-коментара на полето.
             allow_shell: false,
         }
@@ -252,6 +275,79 @@ impl Interp {
         self.var_types
             .get(&name.to_lowercase())
             .and_then(|t| crate::files::BinType::from_vba_type(t))
+    }
+
+    /// Декларираният тип на променлива (за `TypeName`/`VarType` и за
+    /// `Single` точност).
+    ///
+    /// Връща `None`, ако името няма `Dim ... As <тип>` (Variant) — тогава
+    /// решението се взема само по стойността.
+    fn declared_type(&self, name: &str) -> Option<&str> {
+        self.var_types.get(&name.to_lowercase()).map(|s| s.as_str())
+    }
+
+    /// Дали името е декларирано `As Single`.
+    ///
+    /// Виж `VbaValue::as_single_precision` за защо това е „минималният
+    /// вариант“ на `Single` — пазим едно и също представяне (`Float(f64)`)
+    /// и само закръгляме до `f32` точност на присвояване.
+    fn is_single(&self, name: &str) -> bool {
+        self.declared_type(name)
+            .map(|t| t.eq_ignore_ascii_case("single"))
+            .unwrap_or(false)
+    }
+
+    /// Привежда стойност към декларирания тип на `name`.
+    ///
+    /// Засега единственото приведение, което прави разлика в **стойността**,
+    /// е `Single` (`Dim s As Single` → `s = 0.1` пази `f32(0.1)`).
+    /// `Dim i As Long : i = 2.7` в VBA прави банкерско закръгляне — това
+    /// остава за бъдеща работа (вж. `TODO.md`).
+    fn as_declared_type(&self, name: &str, v: VbaValue) -> VbaValue {
+        if self.is_single(name) {
+            return v.as_single_precision();
+        }
+        v
+    }
+
+    /// Стойността като текст за печат, с корекция за `Single`.
+    ///
+    /// `Debug.Print s` в Excel показва `0.1`, а `as_string()` на
+    /// `Float(f32 as f64)` дава `0.10000000149011612`. Затова, когато
+    /// аргументът е **гола променлива**, декларирана `As Single`, ползваме
+    /// `VbaValue::as_single_string` (7 значещи цифри).
+    ///
+    /// За всичко останало (изрази, литерали) — обикновеният `as_string`,
+    /// защото там няма как да знаем типа: `s * 3` в Excel също се печата
+    /// като `Double`.
+    fn print_value(&mut self, e: &Expr) -> VbaResult<String> {
+        let v = self.eval(e)?;
+        if let Expr::Var(name) = e {
+            if self.is_single(name) {
+                if let Some(s) = v.as_single_string() {
+                    return Ok(s);
+                }
+            }
+        }
+        Ok(v.as_string())
+    }
+
+    /// Операнд на `&`: `Single` променлива се превръща в `Str` с 7 значещи
+    /// цифри, преди `eval_binop` да я види.
+    ///
+    /// `eval_binop` е свободна функция (без `self`), затова не може сама да
+    /// погледне `var_types`. Тук `self` е налично и знаем името.
+    ///
+    /// Само за `&` — аритметиката (`s * 3`) трябва да остане числова.
+    fn concat_operand(&self, e: &Expr, v: VbaValue) -> VbaValue {
+        if let Expr::Var(name) = e {
+            if self.is_single(name) {
+                if let Some(s) = v.as_single_string() {
+                    return VbaValue::Str(s);
+                }
+            }
+        }
+        v
     }
 
     /// Стойност по подразбиране за декларация (масиви се оразмеряват).
@@ -532,7 +628,9 @@ impl Interp {
         let saved_err = self.err_value.take();
 
         self.class_stack.push(class_name.clone());
+        self.class_frames.push(id);
         let result = self.exec_procedure_body(&proc.def.body);
+        self.class_frames.pop();
         self.class_stack.pop();
         let ret = self
             .env
@@ -540,13 +638,45 @@ impl Interp {
             .cloned()
             .unwrap_or(VbaValue::Empty);
 
-        // Записваме обратно полетата (state на инстанцията)
-        for (name, _) in &fields {
-            if let Some(v) = self.env.get(name).cloned() {
-                self.objects[id].set(name, v);
+        // Записваме обратно полетата (state на инстанцията).
+        //
+        // ⚠️ ВАЖНО: само ако това е НАЙ-ВЪНШНИЯТ извикващ за този обект.
+        //
+        // Проблемът (измерен): метод A вика метод B на СЪЩИЯ обект. И двата
+        // получават копие на полетата в своя scope. B записва `mA = 2` в
+        // обекта, после A излиза и записва СВОЕТО (старо) копие обратно →
+        // `mA` се връща на 1. Резултат: `outer` пише поле, `inner` също, и
+        // печели този, който излезе последен.
+        //
+        // Затова вътрешният frame (вече има запис за същия обект в
+        // `class_frames`) НЕ записва полета — той само чете адаптираното
+        // състояние. Най-външният frame записва всичко.
+        //
+        // Забележка: това не е пълна референция-семантика (`Me` полетата
+        // все още са копие в scope), но премахва загубата на запис, която
+        // реалният код среща (`Withdraw` вътре в `TryWithdraw`).
+        let is_outermost_frame = !self.class_frames.contains(&id);
+        if is_outermost_frame {
+            for (name, _) in &fields {
+                if let Some(v) = self.env.get(name).cloned() {
+                    self.objects[id].set(name, v);
+                }
             }
         }
+        // ⚠️ Вътрешният frame трябва да прехвърли стойностите след `pop_scope`,
+        // иначе чете СВОЕТО копие и записва същото обратно.
+        let inner_changes: Vec<(String, VbaValue)> = if is_outermost_frame {
+            Vec::new()
+        } else {
+            fields
+                .iter()
+                .filter_map(|(name, _)| self.env.get(name).cloned().map(|v| (name.clone(), v)))
+                .collect()
+        };
         self.env.pop_scope();
+        for (name, v) in inner_changes {
+            self.env.assign(&name, v);
+        }
 
         self.on_error = saved_on_error;
         self.err_value = saved_err;
@@ -793,6 +923,11 @@ impl Interp {
                     if let Some(t) = &d.type_name {
                         self.var_types.insert(d.name.to_lowercase(), t.clone());
                     }
+                    // `Dim a(1 To 3)` / `Dim b(10)` — ФИКСИРАН масив: `Erase`
+                    // трябва да нулира елементите, а не да го освободи.
+                    if d.bounds.is_some() {
+                        self.fixed_arrays.insert(d.name.to_lowercase());
+                    }
                     let val = if d.init.is_some() {
                         // `Const X = 1` — стойността се изчислява веднага.
                         self.eval(d.init.as_ref().unwrap())?
@@ -806,7 +941,40 @@ impl Interp {
             }
             Stmt::Assign { target, value } | Stmt::Let { target, value } => {
                 let v = self.eval(value)?;
+                // `Dim s As Single` → закръгляме до `f32` точност, както Excel.
+                let v = self.as_declared_type(target, v);
                 self.env.assign(target, v);
+                Ok(ControlFlow::Normal)
+            }
+            // `Erase arr` — семантиката зависи от вида на масива.
+            //
+            // learn.microsoft.com (Erase statement):
+            //   * фиксиран → границите остават; елементите стават 0/""/Empty.
+            //   * динамичен → паметта се освобождава (преди `ReDim` масивът
+            //     е празен).
+            //
+            // Преди беше `Assign { value: Empty }`, значи и фиксираният масив
+            // изчезваше и `LBound(a)` гърмеше с `Err 13`. Виж `_FIXED.md` бъг 58.
+            Stmt::Erase { target } => {
+                let is_fixed = self.fixed_arrays.contains(&target.to_lowercase());
+                if is_fixed {
+                    // Нулираме елементите на място (споделеният `Rc` се вижда
+                    // отвсякъде), без да пипаме границите.
+                    let fill = default_value(
+                        self.var_types
+                            .get(&target.to_lowercase())
+                            .map(|s| s.as_str()),
+                    );
+                    if let Some(VbaValue::Array(a)) = self.env.get(target).cloned() {
+                        let mut d = a.borrow_mut();
+                        for it in d.items.iter_mut() {
+                            *it = fill.clone();
+                        }
+                    }
+                } else {
+                    self.env
+                        .assign(target, VbaValue::Array(crate::value::make_array(0, -1)));
+                }
                 Ok(ControlFlow::Normal)
             }
             Stmt::IndexAssign {
@@ -1064,6 +1232,50 @@ impl Interp {
                 value,
                 is_set,
             } => {
+                // `d.Item(key) = v` — Dictionary запис по ключ.
+                //
+                // ⚠️ ВАЖНО: `member_parts` в парсера ИЗХВЪРЛЯ аргументите
+                // (`MemberCall { target: Var("d"), member: "Item", args }`
+                // → `(Var("d"), "Item")`), затова тук виждаме само `Item`
+                // без ключа. Преди това записваше свойство literally
+                // наречено `Item`, т.е. `d.Item("Key") = 9` беше **тих no-op**
+                // (`d("Key")` оставаше 1). Виж `_FIXED.md`, бъг 60.
+                if let Expr::MemberCall {
+                    target,
+                    member: m,
+                    args,
+                } = &object
+                {
+                    if m.eq_ignore_ascii_case("item") && !args.is_empty() {
+                        let obj_val = self.eval(target)?;
+                        if let VbaValue::Object(id) = obj_val {
+                            if self.objects[id].dict_entries.is_some() {
+                                let mut key_vals = Vec::new();
+                                for a in args {
+                                    key_vals.push(self.eval(a)?);
+                                }
+                                let v = self.eval(value)?;
+                                // Пишем директно в `dict_entries` — същата
+                                // карта, която `d(k)` чете. Ключът е `VbaValue`
+                                // (може да е низ или число).
+                                let key = key_vals
+                                    .first()
+                                    .cloned()
+                                    .unwrap_or(VbaValue::Str(String::new()));
+                                if let Some(d) = self.objects[id].dict_entries.as_mut() {
+                                    if let Some(e) =
+                                        d.iter_mut().find(|(k, _)| k.as_string() == key.as_string())
+                                    {
+                                        e.1 = v;
+                                    } else {
+                                        d.push((key, v));
+                                    }
+                                }
+                                return Ok(ControlFlow::Normal);
+                            }
+                        }
+                    }
+                }
                 let obj_val = self.eval(object)?;
                 let v = self.eval(value)?;
                 match obj_val {
@@ -1129,7 +1341,7 @@ impl Interp {
             Stmt::DebugPrint { parts, trailing } => {
                 let mut text = String::new();
                 for p in parts {
-                    text.push_str(&self.eval(p)?.as_string());
+                    text.push_str(&self.print_value(p)?);
                 }
                 let mut out = self.output.borrow_mut();
                 out.pending.push_str(&text);
@@ -1179,10 +1391,44 @@ impl Interp {
                 if st == 0.0 {
                     return Err(VbaError::runtime("For: Step cannot be 0"));
                 }
+                // ----------------------------------------------------------
+                // Типът на брояча
+                //
+                // Преди тук ВИНАГИ се присвояваше `VbaValue::Float(i)`, значи
+                // `Dim i As Long` се превръщаше в `Double` след първия
+                // `For i = …`. Измерено:
+                //
+                //   Dim i As Long : i = 7 : Debug.Print TypeName(i)  ' Long
+                //   For i = 1 To 1 : Next i
+                //   Debug.Print TypeName(i)                          ' Double ❌
+                //
+                // Последицата не е козметична: функция, която проверява дали
+                // аргументът е цяло число, получава `Double` и пада в
+                // грешния клон. Точно така `Environ(i)` връщаше `""` в цикъл
+                // и работеше извън него (виж `docs/ai/builtins/misc/environ.md`).
+                //
+                // Правилото: ако декларираният тип е Integer/Long/Byte,
+                // броячът остава цяло число (както в VBA — той закръгля
+                // началните/крайните стойности при Integer/Long брояч).
+                // Иначе (Variant, Double, Single) — остава Float.
+                // ----------------------------------------------------------
+                let declared = self
+                    .var_types
+                    .get(&var.to_lowercase())
+                    .map(|t| t.to_lowercase());
+                let integral_counter = matches!(
+                    declared.as_deref(),
+                    Some("integer") | Some("long") | Some("byte") | Some("int")
+                );
                 let mut i = s;
                 let mut iter = 0usize;
                 while if st > 0.0 { i <= e } else { i >= e } {
-                    self.env.assign(var, VbaValue::Float(i));
+                    let cur = if integral_counter {
+                        VbaValue::Int(i as i64)
+                    } else {
+                        VbaValue::Float(i)
+                    };
+                    self.env.assign(var, cur);
                     match self.exec_block(body)? {
                         ControlFlow::ExitFor => break,
                         ControlFlow::ExitSub | ControlFlow::ExitFunction => {
@@ -1434,12 +1680,14 @@ impl Interp {
                 return Ok(VbaValue::Int(self.files.loc(n)?));
             }
             "dir" => {
-                let p = args.first().map(|v| v.as_string()).unwrap_or_default();
-                // `Dir()` без аргумент — MVP: празен низ (не пазим състояние).
-                if p.is_empty() {
-                    return Ok(VbaValue::Str(String::new()));
-                }
-                return Ok(VbaValue::Str(self.files.dir(&p)?));
+                // `Dir(path)` започва ново търсене; `Dir` без аргумент (или с
+                // празен низ) продължава текущото. Празен низ се третира като
+                // „без аргумент“, защото `Dir("")` в Excel също продължава.
+                let pat = args
+                    .first()
+                    .map(|v| v.as_string())
+                    .filter(|s| !s.is_empty());
+                return Ok(VbaValue::Str(self.files.dir(pat.as_deref())?));
             }
             "filelen" => {
                 let p = args.first().map(|v| v.as_string()).unwrap_or_default();
@@ -1474,7 +1722,31 @@ impl Interp {
             // потребителската папка. Това е умишлено отклонение от Excel
             // (документирано в HANDOVER).
             // ------------------------------------------------------------
+            // ------------------------------------------------------------
+            // `Environ({ envstring | number })` — променлива на средата.
+            //
+            // learn.microsoft.com (Environ function):
+            //   * `Environ("NAME")` → стойността; липсваща → `""`;
+            //   * `Environ(n)` → **целият ред `"NAME=value"`** от таблицата
+            //     на позиция `n` (1-based); няма такава → `""`.
+            //
+            // Втората форма липсваше: `Environ(1)` даваше `""`, значи
+            // цикълът от примерa на Microsoft
+            // (`If Left(Environ(i), 5) = "PATH=" Then`) не работеше.
+            // ------------------------------------------------------------
             "environ" => {
+                // `Environ(n)` — числов аргумент. Microsoft: „The number
+                // argument can be any numeric expression, but is **rounded to a
+                // whole number** before it is evaluated.“ Затова приемаме и
+                // `Double` (напр. брояч от `For`, който не е деклариран като
+                // Integer/Long), и го закръгляваме.
+                //
+                // `VbaValue::Str` НЕ минава оттук дори да съдържа цифри —
+                // правилно: `Environ("1")` е име на променлива, не номер.
+                if let Some(n) = args.first().and_then(|v| v.as_number()) {
+                    let val = self.files.environ_at(n.round() as i64);
+                    return Ok(VbaValue::Str(val));
+                }
                 let name = args.first().map(|v| v.as_string()).unwrap_or_default();
                 let val = self.files.environ(&name);
                 return Ok(VbaValue::Str(val));
@@ -1498,7 +1770,8 @@ impl Interp {
                 return Ok(VbaValue::Date(serial));
             }
             // ------------------------------------------------------------
-            // `GetAttr(path)` — атрибути (0 = нормален файл).
+            // `GetAttr(path)` — атрибути: 32 (vbArchive) за файл, 16
+            // (vbDirectory) за директория, +1 ако е read-only.
             // ------------------------------------------------------------
             "getattr" => {
                 let p = args.first().map(|v| v.as_string()).unwrap_or_default();
@@ -1508,29 +1781,33 @@ impl Interp {
             // ------------------------------------------------------------
             // `Shell(cmd [, windowstyle])` — стартира програма.
             //
-            // Excel семантика (по документацията на Microsoft):
-            //   * връща Task ID (>0) при успех, 0 при неуспех;
+            // Excel семантика (learn.microsoft.com, Shell function):
+            //   * връща **Variant (Double)** — Task ID при успех;
             //   * НЕ чака — асинхронен е;
-            //   * липсваща програма → грешка.
+            //   * **при неуспех хвърля грешка** (не връща 0):
+            //     „If the Shell function can't start the named program,
+            //      an error occurs.“
             //
             // Емулатор:
-            //   * изключен по подразбиране (`--allow-shell` / `allow_shell()`).
-            //     Забранен → връща 0, за да не спира код, който само проверява;
-            //   * Task ID = PID;
+            //   * изключен по подразбиране (`--allow-shell`). Забранен →
+            //     връща `0` **тихо**, за да не чупи код, който само
+            //     проверява `If Shell(x) > 0 Then`. Това е умишлено
+            //     отклонение: тук „неуспех“ е „изключено“, не грешка.
+            //   * Task ID = PID (виж `shell.rs`);
             //   * `windowstyle` се приема и игнорира (конзолно приложение).
+            //   * стойността е `Float`, както в Excel — `TypeName` дава
+            //     `Double`, `VarType` дава 5.
             // ------------------------------------------------------------
             "shell" => {
                 let cmd = args.first().map(|v| v.as_string()).unwrap_or_default();
-                if cmd.trim().is_empty() {
-                    return Ok(VbaValue::Int(0));
-                }
-                if !self.allow_shell {
+                if cmd.trim().is_empty() || !self.allow_shell {
                     // Тиха нула, не грешка: `If Shell(x) = 0 Then` е често
                     // срещан идиом и не бива да чупи тестван модул.
-                    return Ok(VbaValue::Int(0));
+                    return Ok(VbaValue::Float(0.0));
                 }
                 let pid = crate::shell::run_async(&cmd, Some(self.files.cur_dir()))?;
-                return Ok(VbaValue::Int(pid));
+                // Excel: Variant (Double). `VbaValue::Int` би дало Long.
+                return Ok(VbaValue::Float(pid as f64));
             }
             // ------------------------------------------------------------
             // `ShellWait(cmd)` — като `Shell`, но чака.
@@ -1563,10 +1840,18 @@ impl Interp {
                 return Ok(VbaValue::Empty);
             }
             // ------------------------------------------------------------
-            // `SetAttr` — промяна на атрибути. Не поддържаме (би изисквало
-            // платформено-специфични флагове). Приемаме и игнорираме.
+            // `SetAttr path, attributes` — задава атрибути на файл.
+            //
+            // Преди беше твърдо `Ok(Empty)` — _тих no-op_. Измерено: след
+            // `SetAttr ro, vbReadOnly` `GetAttr(ro)` даваше 32, а Excel
+            // дава 33. Поддържаме само `vbReadOnly` (единственият бит, който
+            // `std::fs::Permissions` дава портативно); останалите се
+            // игнорират. Виж `files::set_attr`.
             // ------------------------------------------------------------
             "setattr" => {
+                let p = args.first().map(|v| v.as_string()).unwrap_or_default();
+                let a = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
+                self.files.set_attr(&p, a)?;
                 return Ok(VbaValue::Empty);
             }
             _ => {}
@@ -1604,13 +1889,31 @@ impl Interp {
             return Err(VbaError::runtime(format!("Err#{}|{}|{}", num, src, desc)));
         }
         // `MsgBox` / `InputBox` пишат в изхода (в тест няма диалог).
+        //
+        // ## Защо `MsgBox` не връща винаги `vbOK`
+        //
+        // learn.microsoft.com (MsgBox function): връща `Integer` от
+        // `VbMsgBoxResult` — `vbOK`=1, `vbCancel`=2, `vbAbort`=3,
+        // `vbRetry`=4, `vbIgnore`=5, `vbYes`=6, `vbNo`=7.
+        //
+        // Преди тук винаги се връщаше `1`, значи
+        // `If MsgBox("…", vbYesNo) = vbYes Then` беше **винаги False**
+        // и целият „да/не“ клон на макроса се пропускаше тихо.
+        //
+        // Диалог няма кой да натисне, затова връщаме **първия** бутон от
+        // искания набор — това е и подразбиращият се бутон на повечето
+        // диалози. Кодът по-долу е изведен от `buttons` по групите на
+        // Microsoft (0-5 = бутони, 16/32/48/64 = икона, 256/512/768 =
+        // default, 4096 = модалност), затова иконата и default-ът не
+        // влияят на резултата.
         if name.eq_ignore_ascii_case("MsgBox") {
             let text = args.first().map(|v| v.as_string()).unwrap_or_default();
+            let buttons = args.get(1).and_then(|v| v.as_int()).unwrap_or(0);
             self.output
                 .borrow_mut()
                 .lines
                 .push(format!("[MsgBox] {}", text));
-            return Ok(VbaValue::Int(1)); // vbOK
+            return Ok(VbaValue::Int(msgbox_first_button(buttons)));
         }
         if name.eq_ignore_ascii_case("InputBox") {
             let text = args.first().map(|v| v.as_string()).unwrap_or_default();
@@ -1618,6 +1921,9 @@ impl Interp {
                 .borrow_mut()
                 .lines
                 .push(format!("[InputBox] {}", text));
+            // Microsoft: „If the user chooses Cancel, the function returns a
+            // zero-length string ("")." — тук винаги е „Cancel“, защото
+            // никой не пише в полето. Затова `""` (не `Null`).
             return Ok(VbaValue::Str(String::new()));
         }
         // `CreateObject("Scripting.Dictionary")` и др. — регистър в `objects.rs`.
@@ -1661,6 +1967,15 @@ impl Interp {
                 }
             }
         }
+        // `TypeName(s)` / `VarType(s)` за променлива, декларирана `As Single`.
+        //
+        // Защо е нужно: `builtin` вижда само СТОЙНОСТТА, а тя е `Float(f64)`.
+        // `Dim s As Single` обаче кара Excel да отговори `"Single"` / 4 —
+        // декларираният тип печели пред представянето. Затова само тук, където
+        // интерпретаторът вижда името (`var_types`), подменяме отговора.
+        //
+        // Важи само когато аргументът Е име на декларирана променлива —
+        // `TypeName(CSng(1.5))` продължава да е `"Double"` (вж. `csng.md`).
         // Sibling метод вътре в клас: `Foo 1` / `x = Foo(1)`.
         if let Some(class_name) = self.class_stack.last().cloned() {
             let qualified = format!("{}.{}", class_name, name);
@@ -1910,6 +2225,19 @@ impl Interp {
                 if self.procedures.contains(name) {
                     return self.call(name, &vals);
                 }
+                // `TypeName(s)` / `VarType(s)` за променлива, декларирана `As Single`.
+                //
+                // Защо тук и защо е нужно: builtin вижда само СТОЙНОСТТА
+                // (`Float(f64)`), а Excel отговаря по **декларирания тип**:
+                // `Dim s As Single` → `TypeName(s)` = `"Single"`, `VarType(s)` = 4.
+                // Само тук AST-ът още пази името на аргумента, затова проверката
+                // е в `Expr::Call`, не в `invoke`.
+                //
+                // `TypeName(CSng(1.5))` остава `"Double"` — аргументът не е име,
+                // а извикване (вж. `builtins/math/csng.md`).
+                if let Some(kind) = single_type_query(name, args, &self.var_types) {
+                    return Ok(kind);
+                }
                 // 2) Builtin
                 if builtins::is_builtin(name) {
                     return self.invoke(name, &vals);
@@ -2021,8 +2349,21 @@ impl Interp {
                 }
             }
             Expr::Binary { op, left, right } => {
+                // `Single` в `&` — печатаме с 7 значещи цифри, както Excel.
+                //
+                // `eval_binop` е чиста функция без достъп до `var_types`,
+                // затова конверсията е тук, където `self` е налично.
+                // Засяга САМО `&`: аритметиката трябва да работи с числата.
+                //
+                //   Dim s As Single : s = 0.1
+                //   "a=" & s   →  "a=0.1"       (преди: "a=0.10000000149011612")
                 let lv = self.eval(left)?;
                 let rv = self.eval(right)?;
+                if *op == BinOp::Concat {
+                    let lv = self.concat_operand(left, lv);
+                    let rv = self.concat_operand(right, rv);
+                    return eval_binop(*op, lv, rv);
+                }
                 eval_binop(*op, lv, rv)
             }
         }
@@ -2639,7 +2980,14 @@ impl Interp {
                 let val = args[1].clone();
                 let entries = self.objects[id].dict_entries.as_ref().unwrap();
                 if entries.iter().any(|(k, _)| k == &key) {
-                    return Err(VbaError::runtime("Dictionary.Add: key already exists"));
+                    // Excel: Err 457 "This key is already associated with an
+                    // element of this collection". Преди беше голо съобщение
+                    // без номер, значи `On Error Resume Next` + `Err.Number`
+                    // не можеше да го различи. Виж `_FIXED.md`, бъг 61.
+                    return Err(VbaError::runtime(
+                        "Err#457|VBAProject|This key is already associated \
+                         with an element of this collection",
+                    ));
                 }
                 self.objects[id]
                     .dict_entries
@@ -3109,6 +3457,56 @@ fn apply_address_flags(addr: &str, row_abs: bool, col_abs: bool) -> String {
         digits.to_string()
     };
     format!("{}{}", col_part, row_part)
+}
+
+/// `TypeName(s)` / `VarType(s)` за променлива, декларирана `As Single`.
+///
+/// Връща `Some(стойност)` когато отговорът трябва да дойде от
+/// **декларирания тип**, а не от представянето на стойността; `None`
+/// иначе (тогава се ползва обикновеният builtin).
+///
+/// ## Защо е нужно
+///
+/// Емулаторът има един дробен тип (`Float(f64)`), а Excel отговаря по
+/// декларирания тип:
+///
+/// | Код | Excel | Емулатор без тази функция |
+/// |---|---|---|
+/// | `Dim s As Single : TypeName(s)` | `"Single"` | `"Double"` ❌ |
+/// | `Dim s As Single : VarType(s)` | `4` (`vbSingle`) | `5` ❌ |
+/// | `TypeName(CSng(1.5))` | `"Double"`* | `"Double"` ✅ |
+///
+/// \* `CSng` връща Single, но `TypeName` на **израз** дава `"Double"` в
+/// нашия емулатор — документирано ограничение (`builtins/math/csng.md`).
+///
+/// Затова проверката е тук, в `Expr::Call`: само там AST-ът още пази
+/// **името** на аргумента. `invoke` вижда само стойността.
+///
+/// **Важи само за числови стойности** — `Str`/`Empty`/`Null` си остават
+/// каквито са (в `Dim s As Single : s = "abc"` Excel би дал Err 13, но
+/// ние не проверяваме типове на присвояване).
+fn single_type_query(
+    name: &str,
+    args: &[Expr],
+    var_types: &std::collections::HashMap<String, String>,
+) -> Option<VbaValue> {
+    let is_typename = name.eq_ignore_ascii_case("TypeName");
+    let is_vartype = name.eq_ignore_ascii_case("VarType");
+    if !is_typename && !is_vartype {
+        return None;
+    }
+    let Expr::Var(var_name) = args.first()? else {
+        return None; // `TypeName(CSng(x))` — не е име, оставяме builtin-а
+    };
+    let declared = var_types.get(&var_name.to_lowercase())?;
+    if !declared.eq_ignore_ascii_case("single") {
+        return None;
+    }
+    Some(if is_typename {
+        VbaValue::Str("Single".to_string())
+    } else {
+        VbaValue::Int(4) // vbSingle
+    })
 }
 
 /// Default стойност по тип (за `Dim x As Long` → 0).
@@ -4010,6 +4408,35 @@ fn parse_literal_token(tok: &str) -> VbaValue {
         return VbaValue::Float(f);
     }
     VbaValue::Empty
+}
+/// Кой `VbMsgBoxResult` връща `MsgBox` за даден `buttons` набор.
+///
+/// Microsoft (`MsgBox` function, „Settings“): **първата** група от стойности
+/// (0–5) определя кои бутони се показват; останалите групи (16/32/48/64
+/// икона, 256/512/768 default, 4096/65536 модалност) **не променят** кой код
+/// се връща. Затова маскираме само `buttons And 7`.
+///
+/// | `buttons And 7` | Диалог | Първи бутон | Връща |
+/// |---|---|---|---|
+/// | 0 | OK | OK | `vbOK` = 1 |
+/// | 1 | OK / Cancel | OK | `vbOK` = 1 |
+/// | 2 | Abort / Retry / Ignore | Abort | `vbAbort` = 3 |
+/// | 3 | Yes / No / Cancel | Yes | `vbYes` = 6 |
+/// | 4 | Yes / No | Yes | `vbYes` = 6 |
+/// | 5 | Retry / Cancel | Retry | `vbRetry` = 4 |
+/// | друга | — | — | `vbOK` = 1 (защитна стойност) |
+///
+/// **Защо първият бутон:** диалог няма кой да натисне в конзола.
+/// Важното е, че `If MsgBox("…", vbYesNo) = vbYes Then` вече е **True**,
+/// както в Excel с натиснат Yes — а не тихо `False` (преди се връщаше
+/// винаги `1`).
+fn msgbox_first_button(buttons: i64) -> i64 {
+    match buttons & 7 {
+        2 => 3,     // vbAbort
+        3 | 4 => 6, // vbYes
+        5 => 4,     // vbRetry
+        _ => 1,     // vbOK (0 = vbOKOnly, 1 = vbOKCancel)
+    }
 }
 
 pub fn run_source(src: &str) -> VbaResult<Interp> {

@@ -2,7 +2,7 @@
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 417 tests, 79 built-in functions, 110 constants,
+> without opening Excel. 575 tests, 103 built-in functions, 127 constants,
 > 11 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -28,6 +28,17 @@ against the emulator and against real Excel.
 - Integer division `\` truncates toward zero: `-7 \ 2` is `-3`.
 - `Mod` takes the sign of the dividend: `-7 Mod 3` is `-2`, `7 Mod -3` is `1`.
 - `CInt(2.5)` is `2` (banker's rounding), not `3`. Same for `CLng`, `Round`.
+- `^` is **right-associative**: `2 ^ 3 ^ 2` is `512`, and `-2 ^ 2` is `-4`
+  (`^` binds tighter than unary minus).
+- `Not` is a **logical** operator, below comparisons: `Not 1 = 2` is `True`.
+  On integers it is **bitwise**: `Not 10` is `-11`.
+- `+` never concatenates. `"1" + "2"` is `3`; `"a" + "b"` raises `Err 1`.
+  Use `&` for text.
+- `10 / 4` is `2.5`; `10 \ 4` is `2`. `Mod` takes the dividend's sign.
+- `Erase` keeps a **fixed-size** array (elements reset to 0/""/Empty);
+  it frees a **dynamic** one.
+- `Eqv` / `Imp` are NOT operators here — `a Eqv b` is a parse error, and
+  `Debug.Print a Eqv b` silently prints the three expressions glued.
 - Integer `Not` is BITWISE: `Not -1` is `0`, `Not 10` is `-11`.
   `If Not flags Then` does NOT mean "if flags is zero" for Integer/Long.
 - `&` concatenates, `&H...` is a hex literal, `&O...` is an octal literal.
@@ -56,6 +67,10 @@ vba-emulator --lint hello.vba     # check only, no execution
 - [Overview](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/00-overview.md) — what the emulator is, in 2 minutes
 - [Installation](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/01-installation.md) — binary download or cargo build
 - [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
+- [Sandbox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `%TEMP%\vba_sandbox` by default; `--sandbox off`, `Err 52` escape
+- [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `--allow-shell` is **off** by default; `Shell` vs `ShellWait`
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L11, the errors Excel would give
+- [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Collection, Dictionary, class modules
 - [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
 - [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
 - [Fidelity fixes in 1.0.1](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — 7 behaviours aligned with Excel
@@ -66,9 +81,9 @@ vba-emulator --lint hello.vba     # check only, no execution
 
 ### Syntax
 
-- [Statements](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/statements/_all.md)
-- [Operators](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/operators/_all.md)
-- [Keywords](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/keywords/_all.md)
+- [Statements](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/statements/_all.md) — 34 forms, `Erase`'s two behaviours
+- [Operators](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/operators/_all.md) — precedence table; `^` right-assoc, `Not` below comparisons
+- [Keywords](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/syntax/keywords/_all.md) — 51 reserved + 2 contextual; `Eqv`/`Imp` are not operators
 
 ### Built-in functions — one file each
 
@@ -84,9 +99,9 @@ Type checks (11): [IIf](https://raw.githubusercontent.com/bained/vba-emulator/ma
 
 Arrays (3): [Array](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/array.md) · [LBound](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/lbound.md) · [UBound](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/arrays/ubound.md)
 
-Files (1 documented so far): [Dir](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/dir.md)
+Files (8): [Dir](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/dir.md) · [EOF](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/eof.md) · [FileDateTime](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/filedatetime.md) · [FileLen](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/filelen.md) · [FreeFile](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/freefile.md) · [GetAttr](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/getattr.md) · [Loc](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/loc.md) · [LOF](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/files/lof.md)
 
-Misc (6): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/beep.md) · [DoEvents](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/doevents.md) · [Environ](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/environ.md) · [MsgBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/msgbox.md) · [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/shell.md) · [ShellWait](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/shellwait.md)
+Misc (7): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/beep.md) · [DoEvents](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/doevents.md) · [Environ](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/environ.md) · [InputBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/inputbox.md) · [MsgBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/msgbox.md) · [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/shell.md) · [ShellWait](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/builtins/misc/shellwait.md) — `Beep`/`DoEvents` are no-ops; `MsgBox`/`InputBox` print and return a stub value; `Shell` is off by default
 
 ### Aggregate files — read one instead of twenty
 
@@ -100,9 +115,10 @@ Misc (6): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs
 
 ### Constants and examples
 
-- [All 110 constants](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/_all.md)
-- [vbColor](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-color.md) · [vbMsgBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-msgbox.md) · [vb date/weekday](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-date.md) · [xl enums](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/xl-enums.md)
-- [Hello](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/hello.md) · [CSV](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/csv-processing.md) · [Text](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/text-transform.md) · [Dates](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/date-report.md) · [Dictionary](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/dictionary-usage.md) · [Class](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/class-module.md) · [Sort](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/array-sort.md)
+- [All 127 constants](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/_all.md) — how they behave, and the `Empty` trap for unknown names
+- [vb enums](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-enums.md) — VarType, compare, `vbObjectError`
+- [vbColor](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-color.md) · [vbMsgBox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-msgbox.md) · [vb date/weekday](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-date.md) · [vb file attributes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/vb-files.md) · [xl enums + ADO](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/constants/xl-enums.md)
+- [Hello](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/hello.md) · [CSV](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/csv-processing.md) · [Text](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/text-transform.md) · [Dates](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/date-report.md) · [Dictionary](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/dictionary-usage.md) · [Class](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/class-module.md) · [Sort](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/examples/array-sort.md) — every output verified against the binary
 
 - **[Everything in one file](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/llms-full.txt)** — for chats that cannot fetch
 
@@ -113,6 +129,16 @@ Misc (6): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs
 | Write a first program | `01-installation.md` |
 | Know which flag to pass | `02-cli.md` |
 | Read/write a real file on disk | `03-sandbox.md` |
+| Run an external program | `04-shell.md` — needs `--allow-shell` |
+| Fix a lint error | `05-lint.md` — L1–L11 |
+| Use a Collection / Dictionary / class | `06-objects.md` |
+| Read a folder / check a file exists | `builtins/files/_all.md` |
+| "Why is `FileLen` 0 / `GetAttr` 32?" | `builtins/files/filelen.md`, `getattr.md` |
+| Show a message / ask for input | `builtins/misc/msgbox.md`, `inputbox.md` — **no dialogs exist** |
+| Read an environment variable | `builtins/misc/environ.md` (`TEMP` is the sandbox!) |
+| Run an external program | `builtins/misc/shell.md` — **off by default**, no wait |
+| Wait for a program and read its exit code | `builtins/misc/shellwait.md` |
+| Find a `vb*` / `xl*` constant's number | `constants/_all.md` — unknown names are `Empty`, not errors |
 | Run an external program | `04-shell.md` |
 | Format a number or date | `builtins/strings/format.md` |
 | Parse a date string | `builtins/dates/datevalue.md` |

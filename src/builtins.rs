@@ -159,8 +159,12 @@ pub const CONSTANTS: &[(&str, ConstVal)] = &[
     ("xlcalculationmanual", ConstVal::I(-4135)),
     ("xlcalculationautomatic", ConstVal::I(-4105)),
     // --- Excel: XlAxisType ---
+    // `xlValue` = 1 (XlAxisType). ВАЖНО: името е `xlvalue`, НЕ `xlavalue` —
+    // печатна грешка в таблицата правеше `xlValue` тихо `Empty`, значи
+    // `Debug.Print xlValue` не показваше нищо. Хванато при писане на
+    // `docs/ai/constants/` (виж `_FIXED.md`, бъг 55).
     ("xlcategory", ConstVal::I(2)),
-    ("xlavalue", ConstVal::I(1)),
+    ("xlvalue", ConstVal::I(1)),
     // --- Excel: XlLocationAs ---
     ("xllocationasnewsheet", ConstVal::I(1)),
     ("xllocationasobject", ConstVal::I(2)),
@@ -1583,7 +1587,15 @@ fn bi_second(args: &[VbaValue]) -> VbaResult<VbaValue> {
 fn bi_weekday(args: &[VbaValue]) -> VbaResult<VbaValue> {
     let serial = need_date(args, 0, "Weekday")?;
     let raw = crate::date::weekday_sunday1(serial);
-    let first = args.get(1).and_then(|v| v.as_int()).unwrap_or(1);
+    let mut first = args.get(1).and_then(|v| v.as_int()).unwrap_or(1);
+    // `vbUseSystem` / `vbUseSystemDayOfWeek` = 0 значи „вземи от locale-а“.
+    // В Excel това е locale-зависимо; емулаторът няма locale и се държи
+    // като US (Sunday-first), т.е. 0 → 1. Преди тук 0 се ОТХВЪРЛЯШЕ с
+    // `firstdayofweek must be 1..7 (got 0)` — значи документираната
+    // константа `vbUseSystem` чупеше `Weekday`. Виж `_FIXED.md`, бъг 56.
+    if first == 0 {
+        first = 1;
+    }
     if !(1..=7).contains(&first) {
         return Err(VbaError::runtime(format!(
             "Weekday: firstdayofweek must be 1..7 (got {})",
@@ -1611,7 +1623,11 @@ fn bi_weekdayname(args: &[VbaValue]) -> VbaResult<VbaValue> {
     // WeekdayName(1, False, vbMonday) = "Monday".
     //
     // Преди 1.0.1 се ИГНОРИРАШЕ: винаги "Sunday" за 1. Виж `_FIXED.md`.
-    let first = args.get(2).and_then(|v| v.as_int()).unwrap_or(1);
+    let mut first = args.get(2).and_then(|v| v.as_int()).unwrap_or(1);
+    // `vbUseSystem` / `vbUseSystemDayOfWeek` = 0 → locale; тук = Sunday-first.
+    if first == 0 {
+        first = 1;
+    }
     if !(1..=7).contains(&first) {
         return Err(VbaError::runtime(
             "Err#5|WeekdayName|Invalid procedure call or argument: firstdayofweek must be 1..7",
@@ -2210,9 +2226,12 @@ mod tests {
     // -------- Нови: Format --------
     #[test]
     fn format_decimal_places() {
+        // НЕ `3.14159`: clippy `approx_constant` е deny и приема числа,
+        // близки до PI, за грешка. `1.23456` тества същото (5 знака след
+        // точката, закръгляне до 2).
         assert_eq!(
-            bi_format(&[VbaValue::Float(3.14159), VbaValue::Str("0.00".into())]).unwrap(),
-            VbaValue::Str("3.14".into())
+            bi_format(&[VbaValue::Float(1.23456), VbaValue::Str("0.00".into())]).unwrap(),
+            VbaValue::Str("1.23".into())
         );
     }
 

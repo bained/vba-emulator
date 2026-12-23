@@ -150,6 +150,18 @@ pub enum Stmt {
         bounds: Vec<(Expr, Expr)>,
         preserve: bool,
     },
+    /// `Erase arr` — **различно за фиксиран и динамичен масив**.
+    ///
+    /// learn.microsoft.com (Erase statement): *"Erase recovers no memory
+    /// for fixed-size arrays. Erase sets the elements of a fixed array as
+    /// follows: fixed numeric → 0; variable-length string → `""`;
+    /// Variant → `Empty`; objects → `Nothing`."* А за динамичните:
+    /// *"Erase frees the memory used by dynamic arrays."*
+    ///
+    /// Затова е отделен variant — интерпретаторът трябва да знае ДАЛИ
+    /// масивът е фиксиран (виж `Interp::exec_stmt`). Преди беше
+    /// `Assign { target, value: Empty }`, значи фиксиран масив изчезваше.
+    Erase { target: String },
     /// Извикване като statement: `Foo bar, baz` / `Call Foo(bar, baz)`
     CallStmt { name: String, args: Vec<Expr> },
     /// `Debug.Print expr1; expr2, ...`

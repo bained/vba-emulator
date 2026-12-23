@@ -135,13 +135,13 @@
   <ol>
     <li>Open the <a href="https://github.com/bained/vba-emulator/releases/latest">latest
     release</a>.</li>
-    <li>Download <code>vba-emulator-1.0.0-windows-x86_64.zip</code>.</li>
+    <li>Download <code>vba-emulator-1.0.1-windows-x86_64.zip</code>.</li>
     <li>Unzip it anywhere — for example <code>C:\tools\vba-emulator\</code>.</li>
     <li>Open a terminal in that folder and run the program.</li>
   </ol>
 
   <pre><code>&gt; vba-emulator.exe --version
-vba-emulator 1.0.0
+vba-emulator 1.0.1
 
 &gt; vba-emulator.exe examples\01-basics\hello.vba
 Sum 1..10 = 55
@@ -151,7 +151,7 @@ Fizz(15): FizzBuzz
   <div class="note">
     <p><b>Verify the download before you run it.</b> Each release publishes a
     <code>.sha256</code> file next to the ZIP. On Windows PowerShell:</p>
-    <pre><code>(Get-FileHash .\vba-emulator-1.0.0-windows-x86_64.zip -Algorithm SHA256).Hash</code></pre>
+    <pre><code>(Get-FileHash .\vba-emulator-1.0.1-windows-x86_64.zip -Algorithm SHA256).Hash</code></pre>
     <p>Compare it with the hash in the release notes. If they differ, the file
     was corrupted in transit — download it again.</p>
   </div>
@@ -186,7 +186,7 @@ cargo build --release</code></pre>
   <h3>Check it works</h3>
 
   <pre><code>$ vba-emulator --help</code></pre>
-  <pre class="out">vba-emulator 1.0.0
+  <pre class="out">vba-emulator 1.0.1
 
 Usage: vba-emulator [options] &lt;file.vba&gt; [procedure]
        vba-emulator --lint [--strict] &lt;file.vba&gt;    (check only)
