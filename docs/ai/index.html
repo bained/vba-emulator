@@ -277,10 +277,13 @@ a:hover{text-decoration:underline}
       });
   }
 
-  var LANDING =
+  // Първата част е отделно, защото съдържа версията (попълва се от index.json).
+  var LANDING_HEAD =
     "# AI documentation\n\n" +
-    "The complete reference for `vba-emulator 1.0.1`, written so an assistant can " +
-    "fetch exactly the page it needs.\n\n" +
+    "The complete reference for `vba-emulator {{VERSION}}`, written so an assistant can " +
+    "fetch exactly the page it needs.\n\n";
+
+  var LANDING =
     "**Every code sample on these pages was executed against the binary** and the " +
     "output captured. Nothing here is inferred from reading the source.\n\n" +
     "## Start here\n\n" +
@@ -304,6 +307,13 @@ a:hover{text-decoration:underline}
     "- [AGENTS.md](https://github.com/bained/vba-emulator/blob/main/AGENTS.md) — agent entry point\n" +
     "- [CLAUDE.md](https://github.com/bained/vba-emulator/blob/main/CLAUDE.md) — for Claude Code\n";
 
+  // ⚠️ Версията идва от `index.json` (а той — от Cargo.toml). Не я пиши тук:
+  // преди беше твърдо зададена и сайтът показваше „1.0.1“ след всеки релийз,
+  // докато всички други страници бяха актуални.
+  function landingPage(version) {
+    return LANDING_HEAD.replace("{{VERSION}}", version) + LANDING;
+  }
+
   fetch("index.json", { cache: "no-cache" })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then(function (idx) {
@@ -314,7 +324,7 @@ a:hover{text-decoration:underline}
       var slug = q.get("p");
 
       if (!slug) {
-        render(LANDING, "ai/", false);
+        render(landingPage(idx.version || "unknown"), "ai/", false);
         markActive(null);
         pagerEl.innerHTML = "";
         linksEl.innerHTML = "";

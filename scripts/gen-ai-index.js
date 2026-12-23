@@ -125,7 +125,22 @@ sections.push({ title: "Syntax", pages: SYNTAX.map(page) });
 sections.push({ title: "Examples", pages: EXAMPLES.map(page) });
 sections.push({ title: "For machines", pages: MACHINES.map(page) });
 
-const json = { version: "1.0.1", sections: sections };
+// ⚠️ Версията се ЧЕТЕ от Cargo.toml — не се пише на ръка.
+//
+// Преди тук имаше `version: "1.0.1"` твърдо зададено, значи `index.json` и
+// надписът в `index.html` оставаха на старата версия след всеки релийз.
+// Реалният резултат: сайтът показваше „1.0.1“, а всяка друга страница —
+// 1.0.3. Едно място, което греши, е достатъчно, за да изглежда цялата
+// документация остаряла.
+const cargoToml = fs.readFileSync(path.join(ROOT, "..", "..", "Cargo.toml"), "utf8");
+const versionMatch = cargoToml.match(/^version\s*=\s*"([^"]+)"/m);
+if (!versionMatch) {
+  console.error("cannot read version from Cargo.toml");
+  process.exit(1);
+}
+const VERSION = versionMatch[1];
+
+const json = { version: VERSION, sections: sections };
 
 // sanity: every listed path must exist, and every .md on disk must be listed
 let n = 0, bad = 0;

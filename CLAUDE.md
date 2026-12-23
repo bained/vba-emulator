@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+**Current version: 1.0.3.**
+
 See **[AGENTS.md](AGENTS.md)** — it covers this repository, the build and
 test commands, the agent entry points, and the rules that matter most.
 

@@ -15,6 +15,10 @@ If you are an AI assistant reading this because a user asked you to
 `.bas` / `.cls` modules **without Excel**, so macro logic can be tested
 in CI.
 
+> **Current version: 1.0.3.** If a page says an older version, it is
+> stale — `scripts/check-release-consistency.sh` lists every file that
+> carries the version.
+
 It is **not** Excel. There is no workbook, no object model, no UI. Code
 that touches `Range`/`Cells`/`Sheets` runs *silently* and returns
 `Empty` — see [`docs/ai/limits.md`](docs/ai/limits.md) §1.
@@ -51,6 +55,22 @@ Groups under `docs/ai/builtins/`: `math`, `strings`, `dates`,
 
 **Every code sample in `docs/ai/` was executed against the binary** and
 its output captured. Do not change an example without re-running it.
+
+---
+
+## Before every release
+
+Bumping the version by hand across 10+ files is how the AI site once ended
+up showing an old version while every other page was current — **one
+stale heading made the whole documentation look outdated**.
+
+- Checklist: [`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md)
+- Verifier: `scripts/check-release-consistency.sh` — lists every file
+  that carries the version, the test count or the lint-rule count, and
+  fails if any is stale. Run it before `git tag`.
+
+The version lives **only** in `Cargo.toml`; `index.json` and the site
+landing page read it from there.
 
 ---
 
