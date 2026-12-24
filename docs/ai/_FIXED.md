@@ -184,6 +184,32 @@ tried on this project's own fixtures, and **removed**: it fired on ordinary
 multi-`Sub` modules, and no measurement backs it for procedures (only for
 declarations). A false L1 is more expensive than a missed bug.
 
+## v1.0.6 — R22: `Empty` as a passed argument
+
+The only **false positive** found in L13 after it shipped. Reported by
+`Investicii/T212` the same day, measured against **real Excel 16.0**.
+
+| Call (`Sub Two(ByVal a As Variant, ByVal b As Long)`) | Excel | 1.0.5 | 1.0.6 |
+|---|---|---|---|
+| `Two Empty, 0` | ✅ compiles, `a = Empty` | ❌ `L13: required parameter(s) 'a'` | ✅ no report |
+| `Two Nothing, 0` | ✅ | ✅ | ✅ |
+| `Two , 0` | ❌ *Argument not optional* | ✅ reported | ✅ still reported |
+
+**Root cause — the AST, not the rule.** A blank position and an explicitly
+written `Empty` were both `Expr::Empty`, so the linter could not tell a
+*missing* argument from a *passed* `Empty`.
+
+**Fix.** `Expr::ExplicitEmpty` for `Empty` written inside an argument list
+(same value at runtime; the interpreter maps it to `VbaValue::Empty`).
+`parse_call_arg` became `parse_call_arg_here` and is used by **all seven**
+argument-list sites, so `Foo Empty, 0` is covered in statements, expressions,
+member calls and `With`-relative calls alike.
+
+**Locked on both sides** — `r22_explicit_empty_is_a_passed_argument` (no
+report), `r22_real_gaps_are_still_reported` (`Two , 0`, `Two 1`,
+`Two 1,`, `Two b:=0` keep their lines), `r22_explicit_empty_reaches_the_parameter`
+(the value really arrives), plus two end-to-end tests through the binary.
+
 ### Traps that were NOT bugs
 
 Measured against Excel 16.0 — do not "fix" these:

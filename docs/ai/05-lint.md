@@ -127,6 +127,7 @@ a missed bug — it breaks `--lint` for code Excel compiles):
 | `arr(i)` where `arr` is an array (`Function arr(i)` also exists) | indexing, not a call |
 | a `Function` that lives in **another** module | `--lint` sees one file; `main` also warns on cross-file name clashes (L12) |
 | a named argument the procedure does not declare (`Find(What:="*")`) | the call is for something else (a COM method) |
+| `Two Empty, 0` — `Empty` **written out** | a passed value, not a gap (v1.0.6); `Two , 0` stays an error |
 | `Property Get` read (`usrMeas(7)`) | reading a property, not a call with a missing argument |
 
 The behaviour is locked end to end in `tests/lint_missing_args.rs`: clean

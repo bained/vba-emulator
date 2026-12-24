@@ -12,11 +12,11 @@ Source: https://github.com/bained/vba-emulator
 
 
 <!-- ===== docs/ai/llms.txt ===== -->
-# vba-emulator 1.0.5
+# vba-emulator 1.0.6
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 632 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 637 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -498,7 +498,7 @@ next begins). After the files, the next word is the procedure to run
 (default `Main`), and everything after it is passed to that procedure as
 `String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.5`.
+Verified behaviour of `vba-emulator 1.0.6`.
 
 ## Options
 
@@ -513,7 +513,7 @@ Verified behaviour of `vba-emulator 1.0.5`.
 | `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
 | `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.5` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.6` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -1089,6 +1089,7 @@ a missed bug — it breaks `--lint` for code Excel compiles):
 | `arr(i)` where `arr` is an array (`Function arr(i)` also exists) | indexing, not a call |
 | a `Function` that lives in **another** module | `--lint` sees one file; `main` also warns on cross-file name clashes (L12) |
 | a named argument the procedure does not declare (`Find(What:="*")`) | the call is for something else (a COM method) |
+| `Two Empty, 0` — `Empty` **written out** | a passed value, not a gap (v1.0.6); `Two , 0` stays an error |
 | `Property Get` read (`usrMeas(7)`) | reading a property, not a call with a missing argument |
 
 The behaviour is locked end to end in `tests/lint_missing_args.rs`: clean
@@ -1487,7 +1488,7 @@ QuickSort ks, LBound(ks), UBound(ks)
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.5`.
+> Every claim below is verified against `vba-emulator 1.0.6`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.
@@ -1639,7 +1640,7 @@ manual character loop.
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
 
-## 5b. No longer limits — fixed in v1.0.4 / v1.0.5
+## 5b. No longer limits — fixed in v1.0.4 / v1.0.5 / v1.0.6
 
 These were **silent** wrong answers before v1.0.4 (a report printed `0`
 with no error). They now match Excel, so **do use them**:

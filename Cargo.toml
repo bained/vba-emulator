@@ -1,6 +1,6 @@
 [package]
 name = "vba-emulator"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2021"
 description = "Minimal VBA interpreter for testing algorithm-style VBA code without Excel"
 license = "MIT"

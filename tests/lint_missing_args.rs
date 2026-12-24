@@ -199,6 +199,49 @@ Public Const LATE_CONST As Long = 27
 }
 
 #[test]
+fn explicit_empty_is_not_a_missing_argument() {
+    // T212 R22, measured 2026-12-24: Excel accepts `Two(Empty, 0)` — `Empty` is
+    // a passed value, not a gap. Before the fix this exited 1 with
+    // `L13 ... required parameter(s) 'a'`, and T212's `--lint` gate (which runs
+    // on every build) failed on working code.
+    const SRC: &str = r#"Option Explicit
+Private Sub Two(ByVal a As Variant, ByVal b As Long)
+    Debug.Print "two"
+End Sub
+Sub Main()
+    Two 0, 0
+    Two Nothing, 0
+    Two Empty, 0
+End Sub
+"#;
+    let (stdout, code) = lint("r22", SRC);
+    assert!(
+        l13_lines(&stdout).is_empty(),
+        "`Empty` is a passed argument:\n{}",
+        stdout
+    );
+    assert_eq!(code, 0, "no false positive, exit 0:\n{}", stdout);
+}
+
+#[test]
+fn blank_positions_are_still_missing() {
+    // The other side of R22: a real gap (`Two , 0`) and a trailing comma
+    // (`Two 1,`) must keep being reported — the fix must not switch the rule off.
+    const SRC: &str = r#"Option Explicit
+Private Sub Two(ByVal a As Variant, ByVal b As Long)
+    Debug.Print "two"
+End Sub
+Sub Main()
+    Two , 0
+    Two 1,
+End Sub
+"#;
+    let (stdout, code) = lint("r22gaps", SRC);
+    assert_eq!(l13_lines(&stdout), vec!["6", "7"], "{}", stdout);
+    assert_eq!(code, 1, "{}", stdout);
+}
+
+#[test]
 fn named_argument_at_its_position_is_not_a_missing_one() {
     // `Total 1, c:=3` fills positions 0 and 2; `b` is missing → L13 on line 3.
     let (stdout, code) = lint(

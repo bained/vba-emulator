@@ -1068,7 +1068,16 @@ impl Parser {
     // Statements
     // -----------------------------------------------------------------
 
-    /// Аргумент на извикване: `expr`, `name:=expr`, или **празна позиция**.
+    /// Празна ли е позицията на аргумента (`Foo a, , c`, `Foo a,`)?
+    fn arg_position_is_blank(tok: &Token) -> bool {
+        matches!(tok, Token::Newline | Token::Eof)
+            || matches!(
+                tok,
+                Token::Op(Op::Comma) | Token::Op(Op::RParen) | Token::Op(Op::ColonEq)
+            )
+    }
+
+    /// Аргумент на извикване: израз, `name:=expr` или **празна позиция**.
     ///
     /// Празната позиция (`Foo a, , b` — реално в `Err.Raise 5, , "msg"`) става
     /// `Expr::Empty` и **се запазва на мястото си**, а не се изхвърля. Преди
@@ -1076,19 +1085,20 @@ impl Parser {
     /// втория параметър (тихо грешно) и lint L13 не можеше да различи
     /// „пропуснат в средата" от „липсва в края".
     ///
-    /// Затова и тук (както в `parse_expr`) се запазва `name:=`.
-    fn parse_call_arg(&mut self) -> VbaResult<Expr> {
-        // `Two 1,` — запетая в края = празна последна позиция. Без
-        // `Token::Newline` тук парсерът влизаше в `parse_expr` и гърмеше с
-        // `unexpected token in expression: Newline`.
-        if self.is_op(Op::Comma)
-            || self.is_op(Op::RParen)
-            || self.is_op(Op::ColonEq)
-            || matches!(self.peek(), Token::Newline | Token::Eof)
-        {
+    /// ⚠️ **Изрично написаното `Empty` НЕ е празна позиция** — то е подадена
+    /// стойност и се маркира като `Expr::ExplicitEmpty` (T212 R22).
+    fn parse_call_arg_here(&mut self) -> VbaResult<Expr> {
+        // `Empty` е литерал (`parse_primary`), не празна позиция — но само
+        // когато е написано изрично. Празната позиция се разпознава ПРЕДИ
+        // израза, по текущия токен.
+        if Self::arg_position_is_blank(self.peek()) {
             return Ok(Expr::Empty);
         }
-        self.parse_expr()
+        let e = self.parse_expr()?;
+        Ok(match e {
+            Expr::Empty => Expr::ExplicitEmpty,
+            other => other,
+        })
     }
 
     fn parse_stmt(&mut self) -> VbaResult<Stmt> {
@@ -1834,7 +1844,7 @@ impl Parser {
             if self.maybe_op(Op::LParen) {
                 if !self.maybe_op(Op::RParen) {
                     loop {
-                        args.push(self.parse_call_arg()?);
+                        args.push(self.parse_call_arg_here()?);
                         if !self.maybe_op(Op::Comma) {
                             break;
                         }
@@ -1846,7 +1856,7 @@ impl Parser {
                 Token::Newline | Token::Eof | Token::Op(Op::Dot) | Token::Op(Op::Colon)
             ) {
                 loop {
-                    args.push(self.parse_call_arg()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }
@@ -1961,7 +1971,7 @@ impl Parser {
             if self.maybe_op(Op::LParen) {
                 if !self.maybe_op(Op::RParen) {
                     loop {
-                        args.push(self.parse_call_arg()?);
+                        args.push(self.parse_call_arg_here()?);
                         if !self.maybe_op(Op::Comma) {
                             break;
                         }
@@ -1974,7 +1984,7 @@ impl Parser {
                 Token::Newline | Token::Eof | Token::Op(Op::Colon)
             ) {
                 loop {
-                    args.push(self.parse_call_arg()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }
@@ -1991,7 +2001,7 @@ impl Parser {
             self.bump();
             if !self.maybe_op(Op::RParen) {
                 loop {
-                    args.push(self.parse_call_arg()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }
@@ -2032,7 +2042,7 @@ impl Parser {
             }
         } else {
             loop {
-                args.push(self.parse_call_arg()?);
+                args.push(self.parse_call_arg_here()?);
                 if !self.maybe_op(Op::Comma) {
                     break;
                 }
@@ -2589,7 +2599,7 @@ impl Parser {
                 }
                 let mut args = Vec::new();
                 loop {
-                    args.push(self.parse_call_arg()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }

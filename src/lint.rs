@@ -330,7 +330,9 @@ fn call_slots(args: &[Expr], params: &[String]) -> Option<Vec<bool>> {
                     None => unknown_named = true,
                 }
             }
-            // Празна позиция (`Foo a, , b`) пази мястото си, но не е стойност.
+            // Празна позиция (`Foo a, , b`) — пази мястото си, но не е стойност.
+            // Изрично написаното `Empty` стига тук като `Expr::Named` (виж
+            // `parser::parse_call_arg_here`), затова не се бърка с празна позиция.
             Expr::Empty => slots.push(false),
             _ => slots.push(true),
         }
@@ -894,6 +896,7 @@ fn walk_exprs_in_expr_at<F: FnMut(&Expr, Option<usize>)>(
         | Expr::DateLit(_)
         | Expr::Bool(_)
         | Expr::Empty
+        | Expr::ExplicitEmpty
         | Expr::Null
         | Expr::Nothing
         | Expr::Me
@@ -1798,6 +1801,73 @@ Private Sub Named(ByVal a As Long, ByVal b As Long)
 End Sub
 ");
         assert_eq!(out, vec!["1/2"]);
+    }
+
+    /// **T212 R22** (измерено 2026-12-24): `Two(Empty, 0)` е **валидно** в Excel
+    /// — `Empty` е подадена стойност, не липсващ аргумент. Преди това `--lint`
+    /// даваше L13 и `test.sh` в T212 спираше на работещ код.
+    #[test]
+    fn r22_explicit_empty_is_a_passed_argument() {
+        let src = "\
+Option Explicit
+Private Sub Two(ByVal a As Variant, ByVal b As Long)
+    Debug.Print \"two\"
+End Sub
+Sub Main()
+    Two 0, 0
+    Two Nothing, 0
+    Two Empty, 0
+    Two Empty, Empty
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            !codes(&issues).contains(&"L13"),
+            "`Empty` is a passed argument, not a gap: {:?}",
+            issues
+        );
+    }
+
+    /// Обратната страна на R22: **истинската** празна позиция и липсващият
+    /// аргумент трябва да продължат да се хващат.
+    #[test]
+    fn r22_real_gaps_are_still_reported() {
+        let src = "\
+Option Explicit
+Private Sub Two(ByVal a As Variant, ByVal b As Long)
+    Debug.Print \"two\"
+End Sub
+Sub Main()
+    Two , 0
+    Two 1
+    Two 1,
+    Two b:=0
+End Sub
+";
+        let lines: Vec<usize> = check(src)
+            .into_iter()
+            .filter(|i| i.code == "L13")
+            .map(|i| i.line)
+            .collect();
+        // Редовете: 1 Option, 2 Private Sub, 3 body, 4 End Sub, 5 Sub Main,
+        // 6 `Two , 0` · 7 `Two 1` · 8 `Two 1,` · 9 `Two b:=0`
+        assert_eq!(lines, vec![6, 7, 8, 9], "all four gaps: {:?}", lines);
+    }
+
+    /// `Empty` стига до параметъра като стойност (`IsNull` = False, `TypeName`).
+    #[test]
+    fn r22_explicit_empty_reaches_the_parameter() {
+        let out = run("\
+Sub Main()
+    Show Empty, 7
+    Show 0, 7
+End Sub
+Private Sub Show(ByVal a As Variant, ByVal b As Long)
+    Debug.Print TypeName(a) & \"/\" & IsNull(a) & \"/\" & b
+End Sub
+");
+        // `Empty` остава `Empty`; `0` е `Long` (целочислен литерал, като Excel).
+        assert_eq!(out, vec!["Empty/False/7", "Long/False/7"]);
     }
 
     #[test]

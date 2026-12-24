@@ -11,6 +11,38 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.6] — 2026-12-24
+
+**One false positive in L13 fixed** — a patch, because `1.0.5` could reject
+valid code. Reported by the accounting project (`Investicii/T212`) as
+**R22**, measured against **real Excel 16.0** the same day.
+
+### Fixed — `Empty` as a passed argument was treated as a missing one
+
+```vb
+Private Sub Two(ByVal a As Variant, ByVal b As Long)
+End Sub
+
+Two Empty, 0     ' ✅ legal: `Empty` goes into `a`, `0` into `b`
+Two , 0          ' ❌ Argument not optional — a real gap
+```
+
+`1.0.5` reported L13 for `Two Empty, 0`. The cause was in the AST, not in
+the rule: a **blank position** (`Two , 0`) and an **explicitly written
+`Empty`** both became `Expr::Empty`, so the linter could not tell them
+apart. Explicit `Empty` in an argument list is now `Expr::ExplicitEmpty`
+(same value at runtime) and counts as a passed argument.
+
+In T212 this was one call — `Tax_DividendsSummary(Empty, 0)` — and it made
+their `--lint` gate fail on code Excel compiles and runs correctly.
+
+Real gaps keep being reported: `Two , 0`, `Two 1,`, `Two 1`,
+`Two b:=0` are all still L13 (locked by tests on both sides).
+
+**Tests: 632 → 637.**
+
+---
+
 ## [1.0.5] — 2026-12-24
 
 **One new lint rule (L13), a wider L1, and three silent argument bugs

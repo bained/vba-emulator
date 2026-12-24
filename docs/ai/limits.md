@@ -1,7 +1,7 @@
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.5`.
+> Every claim below is verified against `vba-emulator 1.0.6`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.
@@ -153,7 +153,7 @@ manual character loop.
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
 
-## 5b. No longer limits — fixed in v1.0.4 / v1.0.5
+## 5b. No longer limits — fixed in v1.0.4 / v1.0.5 / v1.0.6
 
 These were **silent** wrong answers before v1.0.4 (a report printed `0`
 with no error). They now match Excel, so **do use them**:

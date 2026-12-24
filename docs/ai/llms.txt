@@ -1,8 +1,8 @@
-# vba-emulator 1.0.5
+# vba-emulator 1.0.6
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 632 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 637 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the

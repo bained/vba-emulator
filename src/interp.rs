@@ -2452,6 +2452,9 @@ impl Interp {
             Expr::Str(s) => Ok(VbaValue::Str(s.clone())),
             Expr::Bool(b) => Ok(VbaValue::Bool(*b)),
             Expr::Empty => Ok(VbaValue::Empty),
+            // Изрично подадено `Empty` (`Foo Empty, 0`) — същата стойност;
+            // разликата е само за lint L13 (T212 R22).
+            Expr::ExplicitEmpty => Ok(VbaValue::Empty),
             Expr::Null => Ok(VbaValue::Null),
             Expr::Nothing => Ok(VbaValue::Nothing),
             // `Name:=value` — името е за линтера (L13 гледа позицията на
