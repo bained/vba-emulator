@@ -1651,7 +1651,7 @@ impl Parser {
                 let mut args = Vec::new();
                 if !self.maybe_op(Op::RParen) {
                     loop {
-                        args.push(self.parse_expr()?);
+                        args.push(self.parse_call_arg_here()?);
                         if !self.maybe_op(Op::Comma) {
                             break;
                         }
@@ -1923,7 +1923,7 @@ impl Parser {
             if self.can_start_expr() && !self.is_op(Op::Comma) {
                 let mut args = Vec::new();
                 loop {
-                    args.push(self.parse_expr()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }
@@ -2123,7 +2123,7 @@ impl Parser {
             let mut args = Vec::new();
             if !self.maybe_op(Op::RParen) {
                 loop {
-                    args.push(self.parse_expr()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }
@@ -2148,7 +2148,7 @@ impl Parser {
                 has_parens = true;
                 if !self.maybe_op(Op::RParen) {
                     loop {
-                        args.push(self.parse_expr()?);
+                        args.push(self.parse_call_arg_here()?);
                         if !self.maybe_op(Op::Comma) {
                             break;
                         }
@@ -2909,7 +2909,7 @@ impl Parser {
                 has_parens = true;
                 if !self.maybe_op(Op::RParen) {
                     loop {
-                        args.push(self.parse_expr()?);
+                        args.push(self.parse_call_arg_here()?);
                         if !self.maybe_op(Op::Comma) {
                             break;
                         }
@@ -2949,7 +2949,7 @@ impl Parser {
             {
                 let mut args = Vec::new();
                 loop {
-                    args.push(self.parse_expr()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }
@@ -3077,7 +3077,7 @@ impl Parser {
                     let mut args = Vec::new();
                     if !self.maybe_op(Op::RParen) {
                         loop {
-                            args.push(self.parse_expr()?);
+                            args.push(self.parse_call_arg_here()?);
                             if !self.maybe_op(Op::Comma) {
                                 break;
                             }
@@ -3185,7 +3185,7 @@ impl Parser {
             let mut args = Vec::new();
             if !self.maybe_op(Op::RParen) {
                 loop {
-                    args.push(self.parse_expr()?);
+                    args.push(self.parse_call_arg_here()?);
                     if !self.maybe_op(Op::Comma) {
                         break;
                     }

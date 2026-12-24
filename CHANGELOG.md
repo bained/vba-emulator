@@ -11,6 +11,78 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.7] — 2026-12-24
+
+**`1.0.6` fixed only half of R22, and L13 could not see other modules at all.**
+Both found by the accounting project (`Investicii/T212`) with runnable
+repros, measured against **real Excel 16.0**.
+
+> ⚠️ **I was wrong in `1.0.6`.** Its `_FIXED.md` said explicit `Empty` was
+> "covered in statements, expressions, member calls and `With`-relative
+> calls". Measured: only the **statement** path was. The eight
+> expression-side argument lists still used `parse_expr`, so
+> `x = Two(Empty, 0)` kept reporting L13. That claim is corrected here.
+
+### Fixed — R22, the other half (`Empty` in an **expression**)
+
+```vb
+Call Two(Empty, 0)     ' ✅ fixed in 1.0.6
+x = Two(Empty, 0)      ' ❌ still L13 in 1.0.6  → ✅ fixed here
+```
+
+All **15** argument-list sites (7 statement + 8 expression, including
+`expr_after_name`, member calls, `With`-relative calls and the
+`obj.Item(k) = v` path) now go through `parse_call_arg_here`.
+
+### Fixed — R23: L13 did not resolve calls across modules
+
+```vb
+' modA.bas
+Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long
+' modB.bas
+Public Function Caller() As Long : Caller = Victim(1) : End Function
+
+$ vba-emulator --lint modA.bas modB.bas    # 1.0.6: exit 0, nothing
+                                            # now:   ERROR L13 (line …)  < modB.bas
+```
+
+`--lint` checked each file in isolation, so a call to a procedure defined in
+**another module** was never resolved — the mirror of bug **B16** (the
+runtime needed the project-wide `procedures` table; so does the lint). The
+CLI now parses every file once, collects the project's procedures and passes
+the *other* modules' to L13. The message says when the definition lives
+elsewhere:
+
+```
+ERROR L13 (line 4): `Victim` is called without required parameter(s) `b` …
+In `Caller2`. Its definition is in another module of this project.  < modB.bas
+```
+
+`--lint --project <dir>` is covered by the same fix (**R24** was only a
+symptom of R23, as T212 correctly noted).
+
+### Changed — output format with several files (R25)
+
+The file name used to be a **prefix** (`file: ERROR L13 …`), so
+`grep -E '^ERROR'` — the way T212's `lint-all.sh` counts problems — saw
+nothing. Every issue line now **starts** with the level and the file is
+appended:
+
+```
+ERROR L13 (line 4): …  < modB.bas
+```
+
+Single-file output is unchanged. Line numbers, codes and messages are
+unchanged, so `grep 'line [0-9]*'` and friends keep working.
+
+### Tests
+
+**637 → 640.** New: `r22_explicit_empty_in_an_expression_is_not_missing`,
+`r23_cross_module_missing_argument_is_reported` (unit + end-to-end, which
+also locks the R25 output format), `r23_cross_module_explicit_empty_is_not_reported`.
+
+---
+
 ## [1.0.6] — 2026-12-24
 
 **One false positive in L13 fixed** — a patch, because `1.0.5` could reject

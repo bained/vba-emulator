@@ -418,6 +418,32 @@ fn main() -> ExitCode {
 fn lint_files(files: &[String], strict: bool) -> ExitCode {
     let mut any_err = false;
     let mut any_issue = false;
+
+    // **R23** (T212, 2026-12-24): L13 трябва да вижда процедурите от **другите**
+    // модули на същия проект. `--lint` проверява файл по файл, значи без това
+    // `Victim(1)` при `Victim` в `modA.bas` минаваше без нито един ред — а
+    // Excel дава *Argument not optional*. Първо се парсват всички файлове и се
+    // събира един общ списък с процедури; после всеки файл се проверява с него.
+    let mut project_procs: Vec<vba_emulator::ast::ProcedureDef> = Vec::new();
+    if files.len() > 1 {
+        for f in files {
+            let src = match fs::read_to_string(f) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Cannot read {}: {}", f, e);
+                    return ExitCode::from(2);
+                }
+            };
+            if let Ok(m) = vba_emulator::parser::parse(&src) {
+                for p in &m.procedures {
+                    if p.name != vba_emulator::parser::MODULE_FIELD_MARKER {
+                        project_procs.push(p.clone());
+                    }
+                }
+            }
+        }
+    }
+
     // (file, proc name lowercase, kind) — за проверка на дубликати.
     //
     // ⚠️ Видът е част от ключа: `Property Get Total` в един файл и
@@ -425,7 +451,7 @@ fn lint_files(files: &[String], strict: bool) -> ExitCode {
     let mut seen: Vec<(String, String, vba_emulator::ast::ProcedureKind)> = Vec::new();
     let mut dup_reported = false;
 
-    for file in files {
+    for (idx, file) in files.iter().enumerate() {
         if files.len() > 1 {
             println!("== {} ==", file);
         }
@@ -436,7 +462,7 @@ fn lint_files(files: &[String], strict: bool) -> ExitCode {
                 return ExitCode::from(2);
             }
         };
-        let (issues, module) = lint_one(&src);
+        let (issues, module) = lint_one(&src, &project_procs, idx, files);
         if !issues.is_empty() {
             any_issue = true;
         }
@@ -444,8 +470,13 @@ fn lint_files(files: &[String], strict: bool) -> ExitCode {
             any_err = true;
         }
         for issue in &issues {
+            // **R25** (T212, 2026-12-24): префиксът беше `file: ` ПРЕДИ нивото,
+            // значи `grep -E '^ERROR'` не виждаше нищо при няколко файла.
+            // Сега редът ВИНАГИ започва с нивото; при няколко файла името е в
+            // края като `  < file`. Така `grep '^ERROR'` работи винаги, а
+            // `grep -o 'line [0-9]*'` и т.н. продължават да работят.
             if files.len() > 1 {
-                println!("{}: {}", file, issue);
+                println!("{}  < {}", issue, file);
             } else {
                 println!("{}", issue);
             }
@@ -505,8 +536,16 @@ fn lint_files(files: &[String], strict: bool) -> ExitCode {
 
 /// Една проверка: текстови правила + parse + AST правила. `None` при parse
 /// грешка (тогава грешката вече е отпечатана като issue).
+///
+/// `procs` е списъкът с процедури от **целия проект** (всички подадени файлове),
+/// `idx` — кой файл се проверява. L13 получава само процедурите от **другите**
+/// модули: локалните печелят, а иначе `Victim` от `modA.bas` би останал
+/// невидим при проверка на `modB.bas` (**R23**).
 fn lint_one(
     src: &str,
+    procs: &[vba_emulator::ast::ProcedureDef],
+    idx: usize,
+    files: &[String],
 ) -> (
     Vec<vba_emulator::lint::Issue>,
     Option<vba_emulator::ast::Module>,
@@ -532,7 +571,26 @@ fn lint_one(
     };
 
     // ── 3. AST-based checks ───────────────────────────────────────────
-    issues.extend(vba_emulator::lint::lint(&module, src));
+    // Процедурите от ДРУГИТЕ модули — за L13 (R23). Махаме само тези на
+    // ТОЗИ файл, защото те вече са в `module` (и при еднакво име локалното
+    // трябва да печели). `idx` казва кой файл е текущият.
+    let mut others: Vec<vba_emulator::ast::ProcedureDef> = Vec::new();
+    let mut seen_here: Vec<String> = Vec::new();
+    for p in &module.procedures {
+        seen_here.push(format!("{}#{}#{:?}", p.name, p.params.len(), p.kind));
+    }
+    let _ = idx;
+    let _ = files;
+    for p in procs {
+        let key = format!("{}#{}#{:?}", p.name, p.params.len(), p.kind);
+        if let Some(pos) = seen_here.iter().position(|k| *k == key) {
+            // Собствена процедура — махаме я веднъж от списъка.
+            seen_here.remove(pos);
+            continue;
+        }
+        others.push(p.clone());
+    }
+    issues.extend(vba_emulator::lint::lint_in_project(&module, src, &others));
     if let Some(w) = vba_emulator::lint::missing_option_explicit(&module, src) {
         issues.push(w);
     }

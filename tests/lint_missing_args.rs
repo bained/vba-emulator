@@ -241,6 +241,79 @@ End Sub
     assert_eq!(code, 1, "{}", stdout);
 }
 
+/// **R23 (T212, 2026-12-24):** L13 must see procedures from **other modules**
+/// of the same project. Before this, `Victim(1)` with `Victim` in `modA.bas`
+/// exited 0 with no output, while Excel refuses the module.
+#[test]
+fn r23_cross_module_missing_argument_is_reported() {
+    const MOD_A: &str = "Attribute VB_Name = \"modA\"\nOption Explicit\n\
+        Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long\n\
+            Victim = b\nEnd Function\n";
+    const MOD_B_HOLE: &str = "Attribute VB_Name = \"modB2\"\nOption Explicit\n\
+        Public Function Caller2() As Long\n\
+            Caller2 = Victim(1)\nEnd Function\n";
+    const MOD_B_EMPTY: &str = "Attribute VB_Name = \"modB\"\nOption Explicit\n\
+        Public Function Caller() As Long\n\
+            Caller = Victim(Empty, 0)\nEnd Function\n";
+
+    let dir = std::env::temp_dir().join(format!("vba_r23_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::create_dir_all(&dir);
+    let a = dir.join("modA.bas");
+    let hole = dir.join("modB-hole.bas");
+    let empty = dir.join("modB-empty.bas");
+    fs::write(&a, MOD_A).unwrap();
+    fs::write(&hole, MOD_B_HOLE).unwrap();
+    fs::write(&empty, MOD_B_EMPTY).unwrap();
+
+    let Some(bin) = binary() else {
+        eprintln!("skipping: build the CLI first (cargo build --all-targets)");
+        return;
+    };
+    let run = |extra: &[&str]| {
+        let out = Command::new(&bin)
+            .arg("--lint")
+            .arg(&a)
+            .args(extra)
+            .output()
+            .expect("run the CLI");
+        (
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            out.status.code().unwrap_or(-1),
+        )
+    };
+
+    // Дупката → L13, и съобщението казва, че дефиницията е в друг модул.
+    let (stdout, code) = run(&[hole.to_str().unwrap()]);
+    assert_eq!(l13_lines(&stdout), vec!["4"], "{}", stdout);
+    assert!(
+        stdout.contains("another module"),
+        "must say where the definition lives:\n{}",
+        stdout
+    );
+    assert_eq!(code, 1, "{}", stdout);
+
+    // `Empty` от друг модул → чисто.
+    let (stdout, code) = run(&[empty.to_str().unwrap()]);
+    assert!(
+        l13_lines(&stdout).is_empty(),
+        "`Empty` is a passed argument:\n{}",
+        stdout
+    );
+    assert_eq!(code, 0, "{}", stdout);
+
+    // **R25:** при няколко файла редът пак ЗАПОЧВА с `ERROR` — иначе
+    // `grep -E '^ERROR'` (както в T212 `lint-all.sh`) не вижда нищо.
+    let (stdout, _) = run(&[hole.to_str().unwrap()]);
+    assert!(
+        stdout.lines().any(|l| l.starts_with("ERROR L13")),
+        "the level must be the first token:\n{}",
+        stdout
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn named_argument_at_its_position_is_not_a_missing_one() {
     // `Total 1, c:=3` fills positions 0 and 2; `b` is missing → L13 on line 3.

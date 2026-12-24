@@ -7,7 +7,7 @@
 📖 **[Документация](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Урок](https://bained.github.io/vba-emulator/tutorial.html)** ·
 🤖 **[AI документация](https://bained.github.io/vba-emulator/ai/)** ·
-📦 **[Изтегли v1.0.6](https://github.com/bained/vba-emulator/releases/latest)**
+📦 **[Изтегли v1.0.7](https://github.com/bained/vba-emulator/releases/latest)**
 
 > 🇬🇧 **In English:** [`README.md`](README.md) — the primary README.
 

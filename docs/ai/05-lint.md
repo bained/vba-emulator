@@ -134,11 +134,40 @@ The behaviour is locked end to end in `tests/lint_missing_args.rs`: clean
 macro-shaped code must stay silent and exit `0`.
 
 ⚠️ **Several files at once.** `vba-emulator --lint a.bas b.cls` checks
-each file and prints `== <file> ==` headers with `<file>: ` prefixes on
-every issue. Duplicate procedure names are reported **only** between the
-files of one project (a file with `Attribute VB_Name` / `VERSION 1.0
-CLASS` is a module; two independent `.vba` test files each with `Sub
-Main` are not a project and are not flagged).
+each file and prints `== <file> ==` headers. **Every issue line starts with
+the level** (`ERROR` / `WARN`) and, when more than one file is given, the
+file is appended after it:
+
+```
+ERROR L13 (line 4): `Victim` is called without required parameter(s) `b` …  < modB.bas
+```
+
+That shape is deliberate: `grep -E '^ERROR'` works whether you check one
+file or a whole project. Codes, line numbers and messages are the same
+either way.
+
+**L13 sees the whole project.** When several files are given (or
+`--project <dir>`), the procedures of *all* of them are collected first, so
+a call to a procedure defined in **another module** is checked too:
+
+```vb
+' modA.bas
+Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long
+' modB.bas
+Public Function Caller() As Long
+    Caller = Victim(1)          ' ❌ ERROR L13 …  < modB.bas
+End Function
+```
+
+The message says *"Its definition is in another module of this project."*
+A local definition of the same name always wins. With a **single** file the
+emulator cannot know about the rest of the project, so cross-module calls
+are not judged there.
+
+Duplicate procedure names are reported **only** between the files of one
+project (a file with `Attribute VB_Name` / `VERSION 1.0 CLASS` is a module;
+two independent `.vba` test files each with `Sub Main` are not a project and
+are not flagged).
 
 ⚠️ **Some messages are bilingual.** L3, L5, L8, L9 and L10 carry their
 explanation partly in Bulgarian (they were written against measured Excel

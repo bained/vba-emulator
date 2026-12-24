@@ -91,7 +91,41 @@ impl std::fmt::Display for Issue {
 pub fn lint(module: &Module, src: &str) -> Vec<Issue> {
     let mut issues = Vec::new();
     lint_type_enum_order(module, &mut issues);
-    lint_missing_arguments(module, &mut issues);
+    lint_missing_arguments(module, &mut issues, &[]);
+    lint_public_type_in_bas(module, &mut issues);
+    lint_public_enum_in_bas(module, &mut issues);
+    lint_integer_overflow(module, &mut issues);
+    lint_resume_without_error(module, &mut issues);
+    if module.has_option_explicit {
+        lint_undeclared_variables(module, &mut issues);
+    }
+    let _ = src;
+    issues.sort_by(|a, b| a.line.cmp(&b.line).then(a.code.cmp(b.code)));
+    issues
+}
+
+/// **R23** (T212, 2026-12-24): L13 проверява и процедури, дефинирани в **други
+/// модули на същия проект**.
+///
+/// `--lint` вижда един файл, значи `Victim(1)` при `Victim` в `modA.bas` минаваше
+/// без нито един ред — а Excel дава *Argument not optional*. Точно този клас
+/// бъг (решението иска целия проект) е описан в `_FIXED.md` като B16 за
+/// `Stmt::ExprStmt`.
+///
+/// `other` са параметрите на останалите процедури: `(име, параметри,
+/// has_param_array, param_optional, param_defaults)`. Имената се третират
+/// **без значение на регистъра** — в VBA това е същото име; дублирано име в
+/// два модула вече е L12 и тук се пропуска (първото печели).
+///
+/// Работи като `lint`, но L13 вижда целия проект.
+pub fn lint_in_project(
+    module: &Module,
+    src: &str,
+    other: &[crate::ast::ProcedureDef],
+) -> Vec<Issue> {
+    let mut issues = Vec::new();
+    lint_type_enum_order(module, &mut issues);
+    lint_missing_arguments(module, &mut issues, other);
     lint_public_type_in_bas(module, &mut issues);
     lint_public_enum_in_bas(module, &mut issues);
     lint_integer_overflow(module, &mut issues);
@@ -372,7 +406,11 @@ fn call_slots(args: &[Expr], params: &[String]) -> Option<Vec<bool>> {
 ///
 /// `Property Get` не се брои: `Name(args)` е четене на свойство
 /// (`usrMeas(7)` — виж `tests/parser_features.rs::optional_param_with_default_value`).
-fn lint_missing_arguments(module: &Module, out: &mut Vec<Issue>) {
+fn lint_missing_arguments(
+    module: &Module,
+    out: &mut Vec<Issue>,
+    other: &[crate::ast::ProcedureDef],
+) {
     if module.procedures.is_empty() {
         return;
     }
@@ -389,7 +427,17 @@ fn lint_missing_arguments(module: &Module, out: &mut Vec<Issue>) {
         }
         procs.insert(p.name.as_str(), p);
     }
-    if procs.is_empty() {
+    // Процедури от ДРУГИТЕ модули на проекта (R23). Само за търсене, когато
+    // името не е в този модул — локалното определение печели.
+    let mut foreign: std::collections::HashMap<&str, &crate::ast::ProcedureDef> =
+        std::collections::HashMap::new();
+    for p in other {
+        if p.kind == crate::ast::ProcedureKind::PropertyGet {
+            continue;
+        }
+        foreign.entry(p.name.as_str()).or_insert(p);
+    }
+    if procs.is_empty() && foreign.is_empty() {
         return;
     }
 
@@ -402,8 +450,13 @@ fn lint_missing_arguments(module: &Module, out: &mut Vec<Issue>) {
                 Expr::Call { name, args } => (name, args),
                 _ => return,
             };
-            let Some(def) = procs.get(name.as_str()) else {
-                return;
+            // Локалното определение печели; иначе — от друг модул (R23).
+            let (def, is_foreign) = match procs.get(name.as_str()) {
+                Some(d) => (*d, false),
+                None => match foreign.get(name.as_str()) {
+                    Some(d) => (*d, true),
+                    None => return,
+                },
             };
             let Some(slots) = call_slots(args, &def.params) else {
                 return;
@@ -442,10 +495,15 @@ fn lint_missing_arguments(module: &Module, out: &mut Vec<Issue>) {
                 line: inherited.or(host_line).filter(|l| *l > 0).unwrap_or(0),
                 message: format!(
                     "`{}` is called without required parameter(s) `{}` - Excel says \
-                     \"Argument not optional\" (measured 2026-12-24). In `{}`.",
+                     \"Argument not optional\" (measured 2026-12-24). In `{}`.{}",
                     name,
                     missing.join("`, `"),
-                    p.name
+                    p.name,
+                    if is_foreign {
+                        " Its definition is in another module of this project."
+                    } else {
+                        ""
+                    }
                 ),
             });
         });
@@ -1868,6 +1926,85 @@ End Sub
 ");
         // `Empty` остава `Empty`; `0` е `Long` (целочислен литерал, като Excel).
         assert_eq!(out, vec!["Empty/False/7", "Long/False/7"]);
+    }
+
+    /// **R22 (втора част), T212 2026-12-24:** `Empty` в **израз**
+    /// (`x = Two(Empty, 0)`) също е подаден аргумент.
+    ///
+    /// 1.0.6 поправи само statement пътя (`Two Empty, 0`) — `expr_after_name`
+    /// още викаше `parse_expr`, значи изразите падаха с фалшив L13.
+    #[test]
+    fn r22_explicit_empty_in_an_expression_is_not_missing() {
+        let src = "\
+Option Explicit
+Public Function Two(ByVal a As Variant, ByVal b As Long) As Long
+    Two = b
+End Function
+Public Function Caller() As Long
+    Caller = Two(Empty, 0)
+End Function
+";
+        let issues = check(src);
+        assert!(
+            !codes(&issues).contains(&"L13"),
+            "`Empty` in an expression is a passed argument: {:?}",
+            issues
+        );
+    }
+
+    /// **R23 (T212, 2026-12-24):** L13 вижда и процедури от **други** модули.
+    ///
+    /// Преди `Victim(1)` при `Victim` в `modA.bas` минаваше без нито един ред —
+    /// а Excel дава *Argument not optional*. Същият клас като B16.
+    #[test]
+    fn r23_cross_module_missing_argument_is_reported() {
+        let a = crate::parser::parse(
+            "Attribute VB_Name = \"modA\"\nOption Explicit\n\
+             Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long\n\
+                 Victim = b\nEnd Function\n",
+        )
+        .expect("parse modA");
+        let b = crate::parser::parse(
+            "Attribute VB_Name = \"modB\"\nOption Explicit\n\
+             Public Function Caller2() As Long\n\
+                 Caller2 = Victim(1)\nEnd Function\n",
+        )
+        .expect("parse modB");
+
+        // Само modB, но с процедурите на modA → L13.
+        let out = lint_in_project(&b, "", &a.procedures);
+        assert!(
+            codes(&out).contains(&"L13"),
+            "cross-module call must be checked: {:?}",
+            out
+        );
+        assert!(
+            out.iter().any(|i| i.message.contains("another module")),
+            "the message must say where the definition lives: {:?}",
+            out
+        );
+
+        // Без тях (както е днес `--lint` на един файл) — мълчи, защото не знае.
+        assert!(!codes(&lint(&b, "")).contains(&"L13"));
+    }
+
+    /// Обратната страна на R23: `Victim(Empty, 0)` от друг модул **не** гърми.
+    #[test]
+    fn r23_cross_module_explicit_empty_is_not_reported() {
+        let a = crate::parser::parse(
+            "Attribute VB_Name = \"modA\"\nOption Explicit\n\
+             Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long\n\
+                 Victim = b\nEnd Function\n",
+        )
+        .expect("parse modA");
+        let b = crate::parser::parse(
+            "Attribute VB_Name = \"modB\"\nOption Explicit\n\
+             Public Function Caller() As Long\n\
+                 Caller = Victim(Empty, 0)\nEnd Function\n",
+        )
+        .expect("parse modB");
+        let out = lint_in_project(&b, "", &a.procedures);
+        assert!(!codes(&out).contains(&"L13"), "{:?}", out);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# Bugs found and fixed — v1.0.1 … v1.0.6
+# Bugs found and fixed — v1.0.1 … v1.0.7
 
 Every bug below was found by **executing** code against the binary and
 comparing the result with real Excel — never inferred from reading the code.
@@ -15,6 +15,7 @@ disagreed with Excel.
 | v1.0.4 | `Format()` of a number with a date format (B17) | `Investicii/T212` |
 | v1.0.5 | lint **L13**, wider **L1**, named/blank arguments | `Investicii/T212` (R18/R19) |
 | v1.0.6 | **R22** — `Empty` as a passed argument (L13 false positive) | `Investicii/T212` |
+| v1.0.7 | **R22** completed (expressions), **R23** cross-module L13, **R25** output | `Investicii/T212` |
 
 ## v1.0.3 — found by a real accounting project
 
@@ -217,6 +218,71 @@ member calls and `With`-relative calls alike.
 report), `r22_real_gaps_are_still_reported` (`Two , 0`, `Two 1`,
 `Two 1,`, `Two b:=0` keep their lines), `r22_explicit_empty_reaches_the_parameter`
 (the value really arrives), plus two end-to-end tests through the binary.
+
+## v1.0.7 — R22 completed, and R23: L13 across modules
+
+Found by `Investicii/T212` **the same day** `1.0.6` shipped, with runnable
+repros in `docs/emulator-bugs/r23-cross-module-l13/`. Measured against
+**real Excel 16.0** (2026-12-24).
+
+### ⚠️ The 1.0.6 claim above was wrong — corrected here
+
+The v1.0.6 section says explicit `Empty` is "covered in statements,
+expressions, member calls and `With`-relative calls alike". **Measured: only
+the statement path was.** The eight *expression*-side argument lists
+(`expr_after_name`, member calls, `With`-relative, `obj.Item(k) = v`, …)
+still called `parse_expr`, so `x = Two(Empty, 0)` kept reporting L13. The
+lesson is the one this project keeps relearning: a claim about coverage is
+only true where a test measures it.
+
+| Call | 1.0.5 | 1.0.6 | 1.0.7 |
+|---|---|---|---|
+| `Two Empty, 0` (statement) | ❌ | ✅ | ✅ |
+| `Call Two(Empty, 0)` | ❌ | ✅ | ✅ |
+| `x = Two(Empty, 0)` (expression) | ❌ | ❌ **claimed ✅** | ✅ |
+| `x = Two(0, Empty)`, `x = Two(Empty, Empty)` | ❌ | ❌ | ✅ |
+
+### R23 — a call to a procedure in **another module** was never checked
+
+```vb
+' modA.bas
+Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long
+' modB.bas
+Public Function Caller() As Long : Caller = Victim(1) : End Function
+```
+
+| Setup | 1.0.6 | 1.0.7 |
+|---|---|---|
+| both procedures in ONE file | ✅ L13 | ✅ L13 |
+| `Victim` in another module, files listed | ❌ exit 0 | ✅ L13 + "another module" |
+| same, via `--lint --project <dir>` | ❌ exit 0 | ✅ L13 |
+| cross-module `Victim(Empty, 0)` | exit 0 | exit 0 (correct) |
+
+This is the **mirror of B16**: the decision needs the project-wide procedure
+table, exactly as the runtime's `Stmt::ExprStmt` dispatch did. `lint` gained
+`lint_in_project(module, src, other_procedures)`; the CLI parses every file
+once, collects the procedures and hands each file the **others**. Local
+definitions still win.
+
+**R24** (T212) was a symptom of this, not a separate bug — confirmed by their
+own measurement and by this fix covering `--project` as well.
+
+### R25 — the file prefix hid issues from `grep`
+
+```
+1.0.6:  modB.bas: ERROR L13 (line 4): …     <- `grep '^ERROR'` sees nothing
+1.0.7:  ERROR L13 (line 4): …  < modB.bas   <- starts with the level
+```
+
+Single-file output is unchanged; codes, line numbers and messages are
+unchanged.
+
+### Tests added (637 → 640)
+
+`r22_explicit_empty_in_an_expression_is_not_missing`,
+`r23_cross_module_missing_argument_is_reported` (unit **and** end-to-end
+through the binary — the latter also locks the R25 format),
+`r23_cross_module_explicit_empty_is_not_reported`.
 
 ### Traps that were NOT bugs
 
