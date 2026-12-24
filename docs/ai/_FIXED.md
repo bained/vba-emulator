@@ -1,12 +1,20 @@
-# Bugs found and fixed — v1.0.1
+# Bugs found and fixed — v1.0.1 … v1.0.6
 
-Found by executing every example in `docs/ai/` against the binary and
-comparing with Excel. **All but one are fixed**; the source of truth
-is `tests/doc_bugs.rs` (150 tests).
+Every bug below was found by **executing** code against the binary and
+comparing the result with real Excel — never inferred from reading the code.
+The newest section is at the bottom; each one carries its measurement.
 
 The goal of this project is to **mirror Excel**, not to be a more
 forgiving language. Every bug below was a case where the emulator
 disagreed with Excel.
+
+| Version | What it fixed | Source of the report |
+|---|---|---|
+| v1.0.1 | 8 bugs found while writing `docs/ai/` | own examples, `tests/doc_bugs.rs` |
+| v1.0.3 | `ByRef`, classes, multi-module (B01–B10) | `Investicii/T212` |
+| v1.0.4 | `Format()` of a number with a date format (B17) | `Investicii/T212` |
+| v1.0.5 | lint **L13**, wider **L1**, named/blank arguments | `Investicii/T212` (R18/R19) |
+| v1.0.6 | **R22** — `Empty` as a passed argument (L13 false positive) | `Investicii/T212` |
 
 ## v1.0.3 — found by a real accounting project
 

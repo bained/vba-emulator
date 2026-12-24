@@ -104,11 +104,11 @@ Excel fails to compile such a module — and the only symptom was a **modal
 dialog** when the workbook opened, which COM cannot see (the process looks
 like it "hangs"). The emulator used to run it and `--lint` said OK.
 
-Releases before this one were driven by an accounting project
-(`Investicii/T212`); **R18** and **R19** of its emulator-bug list are now
-caught by `--lint` instead of local shell checks. That project's
-`--lint` gate therefore starts failing on code it used to accept — by
-design, because Excel rejects that code.
+Both rules come from an accounting project (`Investicii/T212`): **R18** and
+**R19** of its emulator-bug list are now caught by `--lint` instead of local
+shell checks. That project's `--lint` gate therefore starts failing on code
+it used to accept — by design, because Excel rejects that code. (One such
+case turned out to be a false positive and was fixed in `1.0.6`.)
 
 **Tests: 609 → 632** (all green), `cargo fmt --check` clean.
 
