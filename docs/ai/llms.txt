@@ -1,8 +1,8 @@
-# vba-emulator 1.0.4
+# vba-emulator 1.0.5
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 610 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 632 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -83,14 +83,14 @@ vba-emulator --lint hello.vba     # check only, no execution
 - [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
 - [Sandbox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `%TEMP%\vba_sandbox` by default; `--sandbox off`, `Err 52` escape
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `--allow-shell` is **off** by default; `Shell` vs `ShellWait`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L12, the errors Excel would give
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L13, the errors Excel would give
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Collection, Dictionary, class modules
 - [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
 - [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
 - [Fidelity fixes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — every behaviour realigned with Excel, with the measurement
 - [Sandbox modes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `--sandbox off`, file access
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `Shell`, `ShellWait`, `--allow-shell`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L12
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L13
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Dictionary, Collection, class modules
 
 ### Syntax
@@ -144,7 +144,7 @@ Misc (7): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs
 | Know which flag to pass | `02-cli.md` |
 | Read/write a real file on disk | `03-sandbox.md` |
 | Run an external program | `04-shell.md` — needs `--allow-shell` |
-| Fix a lint error | `05-lint.md` — L1–L12 |
+| Fix a lint error | `05-lint.md` — L1–L13 |
 | Use a Collection / Dictionary / class | `06-objects.md` |
 | Read a folder / check a file exists | `builtins/files/_all.md` |
 | "Why is `FileLen` 0 / `GetAttr` 32?" | `builtins/files/filelen.md`, `getattr.md` |

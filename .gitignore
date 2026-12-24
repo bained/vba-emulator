@@ -12,6 +12,11 @@ TODO.md
 .clinerules
 .clinerules.*
 
+# Session hand-off prompts (PROMPT-vX.Y.Z.md) are the same kind of document:
+# they name the client project, its modules and the bug IDs from real
+# workbooks. They belong next to HANDOVER.md — never in a commit.
+PROMPT-*.md
+
 # ---------------------------------------------------------------------------
 # DATA POLICY — no real client / corporate .xlsm ever goes into git.
 # This is a legal requirement (third-party intellectual property), not just

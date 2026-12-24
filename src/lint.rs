@@ -10,13 +10,14 @@
 //!
 //! | ID | Правило | Какво казва Excel |
 //! |----|---------|-------------------|
-//! | L1 | `Type`/`Enum` след процедура | `Only comments may appear after End Sub` |
+//! | L1 | `Type`/`Enum`/`Dim`/`Const` след процедура | `Only comments may appear after End Sub` |
 //! | L2 | Недекларирана променлива при `Option Explicit` | `Variable not defined` |
 //! | L3 | `1 / 0` с литерали | `Division by zero` (**compile-time!**) |
 //! | L4 | `Dim n As Integer` с литерал извън диапазона | `Constant expression not representable` |
 //! | L5 | `Public Type` в стандартен `.bas` | runtime `0x800A9C68` през COM |
 //! | L6 | `Resume` без `On Error` | `Resume without error` |
 //! | L7 | Липсва `Option Explicit` | (warning, не блокира) |
+//! | L13 | Извикване с по-малко аргументи от задължителните | `Argument not optional` |
 //!
 //! ## Употреба
 //!
@@ -90,6 +91,7 @@ impl std::fmt::Display for Issue {
 pub fn lint(module: &Module, src: &str) -> Vec<Issue> {
     let mut issues = Vec::new();
     lint_type_enum_order(module, &mut issues);
+    lint_missing_arguments(module, &mut issues);
     lint_public_type_in_bas(module, &mut issues);
     lint_public_enum_in_bas(module, &mut issues);
     lint_integer_overflow(module, &mut issues);
@@ -262,6 +264,194 @@ fn lint_type_enum_order(module: &Module, out: &mut Vec<Issue>) {
             });
         }
     }
+    // R18 (измерено 2026-12-24 в Excel 16.0): същото важи и за
+    // module-level `Dim` / `Const` / `Public|Private` променлива.
+    //
+    // ```vb
+    // Sub Main()
+    // End Sub
+    // Public Const LATE_CONST As Long = 27   ' ❌ Excel: compile error
+    // ```
+    //
+    // Емулаторът 1.0.4 приемаше това и `--lint` казваше OK, а Excel отказва
+    // с *Only comments may appear after End Sub, End Function, or End
+    // Property* → модален диалог, който COM не вижда. Затова се хваща тук.
+    for &line in &module.decl_lines {
+        if line > first_proc {
+            out.push(Issue {
+                code: "L1",
+                severity: Severity::Error,
+                line,
+                message: format!(
+                    "a module-level declaration (`Dim`/`Const`/`Public`/`Private`) appears \
+                     after the first procedure (line {}). Excel says \
+                     \"Only comments may appear after End Sub\". Move it to the top.",
+                    first_proc
+                ),
+            });
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// L13: извикване с по-малко аргументи от задължителните
+// ---------------------------------------------------------------------------
+
+/// Аргументите на едно извикване, както ги вижда линтерът: за всяка
+/// **позиция** на параметъра — има ли стойност.
+///
+/// * `slots` — по позиция; `true` = има стойност. Именуван аргумент се
+///   разполага на позицията на своя параметър (`Foo(b:=2)` при `Sub Foo(a, b)`
+///   заема позиция 1), значи `slots.len()` е най-високата заета позиция.
+/// * Named аргумент, чието име не съвпада с нито един параметър, означава, че
+///   извикването най-вероятно не е за тази процедура (COM метод със същото
+///   име). Тогава `None` — **не се съди**: фалшивият положителен е по-скъп от
+///   пропуснат бъг, защото чупи доверието в `--lint`.
+///
+/// **Защо не „брой аргументи < брой задължителни":** тогава `Two , 2`
+/// (пропуснат първи, подаден втори) се брои за 1 аргумент, а `Two 1, 2` при
+/// `Sub Two(a, b, c)` минава, макар `c` да липсва. Excel гледа **позициите**.
+fn call_slots(args: &[Expr], params: &[String]) -> Option<Vec<bool>> {
+    let mut slots: Vec<bool> = Vec::with_capacity(args.len());
+    let mut unknown_named = false;
+    for a in args {
+        match a {
+            Expr::Named { name, .. } => {
+                let at = params
+                    .iter()
+                    .position(|p| p.to_lowercase() == name.to_lowercase());
+                match at {
+                    Some(i) => {
+                        if slots.len() <= i {
+                            slots.resize(i + 1, false);
+                        }
+                        slots[i] = true;
+                    }
+                    None => unknown_named = true,
+                }
+            }
+            // Празна позиция (`Foo a, , b`) пази мястото си, но не е стойност.
+            Expr::Empty => slots.push(false),
+            _ => slots.push(true),
+        }
+    }
+    if unknown_named {
+        return None;
+    }
+    Some(slots)
+}
+
+/// **Измерено в реален Excel 16.0 (2026-12-24):**
+///
+/// ```vb
+/// Private Sub Two(ByVal a As Long, ByVal b As Long)
+/// End Sub
+///
+/// Two 1        ' ❌ COMPILE ERROR: "Argument not optional"
+/// ```
+///
+/// Емулаторът 1.0.4 приемаше `Two 1`: липсващият `b` ставаше `Empty` и
+/// грешката излизаше по-късно, на съвсем друго място — или никога.
+///
+/// **Правило:** параметър, който **не е** `Optional` и **не е** `ParamArray`,
+/// трябва да получи стойност — на своята позиция или по име. Проверява се
+/// всяко извикване в модула: `Sub`-извикване (`Two 1`), извикване-израз
+/// (`x = Two(1)`), във всяко вложено блокче, в `With` блок, в `Case` израз.
+///
+/// ⚠️ **Какво НЕ се проверява** (за да няма фалшиви положителни — те са
+/// по-скъпи от пропуснат бъг, защото чупят доверието в `--lint`):
+///   * име с точка (`obj.Method`, `Me.Hide`, `Err.Raise`) — това е член, не
+///     процедура от този модул;
+///   * `Foo(...)` върху променлива-масив (`arr(i)` е `Expr::Call{"arr"}`) или
+///     върху име, което не е процедура в този модул (процедура от друг модул,
+///     вградена функция);
+///   * извикване със named аргумент, чието име не съществува при процедурата
+///     (значи не е тя).
+///
+/// `Property Get` не се брои: `Name(args)` е четене на свойство
+/// (`usrMeas(7)` — виж `tests/parser_features.rs::optional_param_with_default_value`).
+fn lint_missing_arguments(module: &Module, out: &mut Vec<Issue>) {
+    if module.procedures.is_empty() {
+        return;
+    }
+    // Име → процедурата, която трябва да се извика с аргументи.
+    // `Sub` и `Function` — да; `Property Get` — не.
+    let mut procs: std::collections::HashMap<&str, &crate::ast::ProcedureDef> =
+        std::collections::HashMap::new();
+    for p in &module.procedures {
+        if p.name == crate::parser::MODULE_FIELD_MARKER {
+            continue;
+        }
+        if p.kind == crate::ast::ProcedureKind::PropertyGet {
+            continue;
+        }
+        procs.insert(p.name.as_str(), p);
+    }
+    if procs.is_empty() {
+        return;
+    }
+
+    for (idx, p) in module.procedures.iter().enumerate() {
+        // Ред на самата процедура — резервен вариант за извикване-израз, за
+        // което AST-ът не пази ред на израза.
+        let host_line = module.proc_lines.get(idx).copied();
+        walk_exprs_in_body(&p.body, &mut |e, inherited| {
+            let (name, args) = match e {
+                Expr::Call { name, args } => (name, args),
+                _ => return,
+            };
+            let Some(def) = procs.get(name.as_str()) else {
+                return;
+            };
+            let Some(slots) = call_slots(args, &def.params) else {
+                return;
+            };
+            // `ParamArray` събира всичко от своята позиция нататък, значи
+            // „липсва" може да е само преди него.
+            let pa_index = if def.has_param_array {
+                def.params.len().checked_sub(1)
+            } else {
+                None
+            };
+            let missing: Vec<String> = def
+                .params
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| Some(*i) != pa_index)
+                .filter(|(i, _)| !slots.get(*i).copied().unwrap_or(false))
+                .filter(|(i, _)| !def.param_optional.get(*i).copied().unwrap_or(false))
+                .filter(|(i, _)| {
+                    !def.param_defaults
+                        .get(*i)
+                        .map(|d| d.is_some())
+                        .unwrap_or(false)
+                })
+                .map(|(_, n)| n.clone())
+                .collect();
+            if missing.is_empty() {
+                return;
+            }
+            out.push(Issue {
+                code: "L13",
+                severity: Severity::Error,
+                // Редът: statement-извикването носи своя; извикване-израз няма
+                // ред в AST-а, затова ползваме реда на обграждащия `If` или
+                // на процедурата-домакин (съобщението носи името ѝ).
+                line: inherited.or(host_line).filter(|l| *l > 0).unwrap_or(0),
+                message: format!(
+                    "`{}` is called without required parameter(s) `{}` - Excel says \
+                     \"Argument not optional\" (measured 2026-12-24). In `{}`.",
+                    name,
+                    missing.join("`, `"),
+                    p.name
+                ),
+            });
+        });
+    }
+    // Едно и също извикване може да се види два пъти (напр. `ExprStmt` и
+    // аргумент на statement) — брои се веднъж.
+    out.sort_by(|a, b| a.code.cmp(b.code).then(a.message.cmp(&b.message)));
+    out.dedup_by(|a, b| a.code == b.code && a.line == b.line && a.message == b.message);
 }
 
 // ---------------------------------------------------------------------------
@@ -563,7 +753,7 @@ fn lint_integer_overflow(module: &Module, out: &mut Vec<Issue>) {
             continue;
         }
         for stmt in &proc.body {
-            if let Stmt::Assign { target, value } = stmt {
+            if let Stmt::Assign { target, value, .. } = stmt {
                 if !int_names.contains(&target.to_lowercase()) {
                     continue;
                 }
@@ -622,6 +812,7 @@ fn body_any<F: Fn(&Stmt) -> bool + Copy>(body: &[Stmt], pred: F) -> bool {
             Stmt::If {
                 branches,
                 else_body,
+                ..
             } => {
                 branches.iter().any(|(_, b)| body_any(b, pred))
                     || else_body
@@ -642,6 +833,261 @@ fn body_any<F: Fn(&Stmt) -> bool + Copy>(body: &[Stmt], pred: F) -> bool {
 
 fn body_has_resume(body: &[Stmt]) -> bool {
     body_any(body, |s| matches!(s, Stmt::Resume { .. }))
+}
+
+/// Обхожда **всички изрази** на тялото — на всяко ниво на вложеност и във
+/// всяка част на statement-а (условие на `If`, граници на `For`, стойност на
+/// присвояване, аргументи на `Debug.Print`, `Case` изрази, `With`-target).
+///
+/// Използва се от L13. **Защо не `walk_stmts`:** той вижда само
+/// `Stmt::CallStmt`, а извикване-израз (`x = Two(1)`, `If Two(1) Then`,
+/// `Debug.Print Two(1)`) е `Stmt::Assign`/`Stmt::If`/`Stmt::DebugPrint` с
+/// `Expr::Call` вътре. Ранната версия на L13 проверяваше само `CallStmt` и
+/// затова **не** хващаше `x = Two(1)`, макар коментарът ѝ да твърдеше обратното.
+fn walk_exprs_in_body<F: FnMut(&Expr, Option<usize>)>(body: &[Stmt], f: &mut F) {
+    for s in body {
+        walk_exprs_in_stmt(s, f);
+    }
+}
+
+fn walk_exprs_in_expr<F: FnMut(&Expr, Option<usize>)>(e: &Expr, f: &mut F) {
+    walk_exprs_in_expr_at(e, None, f)
+}
+
+fn walk_exprs_in_expr_at<F: FnMut(&Expr, Option<usize>)>(
+    e: &Expr,
+    inherited: Option<usize>,
+    f: &mut F,
+) {
+    f(e, inherited);
+    match e {
+        // ВАЖНО: `f(e)` ВИКАЩИЯТ е този, който вижда `Expr::Call` — значи
+        // аргументите се обхождат, но не и пак самата `e` (иначе безкрайност).
+        Expr::Call { args, .. } => {
+            for a in args {
+                walk_exprs_in_expr_at(a, inherited, f);
+            }
+        }
+        Expr::Index { target, index } => {
+            walk_exprs_in_expr_at(target, inherited, f);
+            for a in index {
+                walk_exprs_in_expr_at(a, inherited, f);
+            }
+        }
+        Expr::MemberCall { target, args, .. } => {
+            walk_exprs_in_expr_at(target, inherited, f);
+            for a in args {
+                walk_exprs_in_expr_at(a, inherited, f);
+            }
+        }
+        Expr::Member { target, .. } => walk_exprs_in_expr_at(target, inherited, f),
+        Expr::Binary { left, right, .. } => {
+            walk_exprs_in_expr_at(left, inherited, f);
+            walk_exprs_in_expr_at(right, inherited, f);
+        }
+        Expr::Unary { operand, .. } => walk_exprs_in_expr_at(operand, inherited, f),
+        Expr::Paren(inner) => walk_exprs_in_expr_at(inner, inherited, f),
+        Expr::Named { value, .. } => walk_exprs_in_expr_at(value, inherited, f),
+        Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Str(_)
+        | Expr::DateLit(_)
+        | Expr::Bool(_)
+        | Expr::Empty
+        | Expr::Null
+        | Expr::Nothing
+        | Expr::Me
+        | Expr::Var(_)
+        | Expr::NewObject { .. } => {}
+    }
+}
+
+fn walk_exprs_in_clause<F: FnMut(&Expr, Option<usize>)>(
+    c: &crate::ast::CaseClause,
+    inherited: Option<usize>,
+    f: &mut F,
+) {
+    use crate::ast::CaseClause;
+    match c {
+        CaseClause::Values(list) => {
+            for e in list {
+                walk_exprs_in_expr_at(e, inherited, f);
+            }
+        }
+        CaseClause::Range(a, b) => {
+            walk_exprs_in_expr_at(a, inherited, f);
+            walk_exprs_in_expr_at(b, inherited, f);
+        }
+        CaseClause::Is(_, e) => walk_exprs_in_expr_at(e, inherited, f),
+        CaseClause::AnyOf(items) => {
+            for it in items {
+                walk_exprs_in_clause(it, inherited, f);
+            }
+        }
+        CaseClause::Else => {}
+    }
+}
+
+/// Изразите на един statement (вложените блокове се обхождат рекурсивно).
+///
+/// `f` получава израза и **реда**, който да се използва, ако самият израз
+/// няма ред в AST-а: за statement-извикване това е редът на statement-а, за
+/// изразите в `If` — редът на `If`. `None` = редът е неизвестен.
+fn walk_exprs_in_stmt<F: FnMut(&Expr, Option<usize>)>(s: &Stmt, f: &mut F) {
+    match s {
+        // Стойността наследява реда на statement-а (`x = Two(1)`).
+        Stmt::Assign { value, line, .. } => {
+            let at = if *line > 0 { Some(*line) } else { None };
+            walk_exprs_in_expr_at(value, at, f);
+        }
+        Stmt::Let { value, .. }
+        | Stmt::Set { value, .. }
+        | Stmt::MemberAssign { value, .. }
+        | Stmt::IndexAssign { value, .. }
+        | Stmt::SetIndexAssign { value, .. }
+        | Stmt::IndexTargetAssign { value, .. }
+        | Stmt::WithAssign { value, .. }
+        | Stmt::WithMemberAssign { value, .. }
+        | Stmt::PutFile { value, .. } => walk_exprs_in_expr(value, f),
+        Stmt::DebugAssert { cond } => walk_exprs_in_expr(cond, f),
+        Stmt::ReDim { bounds, .. } => {
+            for (a, b) in bounds {
+                walk_exprs_in_expr(a, f);
+                walk_exprs_in_expr(b, f);
+            }
+        }
+        Stmt::CallStmt { name, args, line } => {
+            // Statement-извикването САМО СЕБЕ СИ е извикване: подаваме го като
+            // `Expr::Call`, за да го види проверката (иначе се обхождат само
+            // аргументите — точно това чупеше L13). Редът е на statement-а.
+            walk_exprs_in_expr_at(
+                &Expr::Call {
+                    name: name.clone(),
+                    args: args.clone(),
+                },
+                Some(*line),
+                f,
+            );
+        }
+        Stmt::WithCall { args, .. } => {
+            // `With`-relative (`.Add x`) — член на обекта от `With`, не
+            // процедура от този модул. Само аргументите.
+            for a in args {
+                walk_exprs_in_expr(a, f);
+            }
+        }
+        Stmt::ExprStmt { expr } => walk_exprs_in_expr(expr, f),
+        Stmt::DebugPrint { parts, .. } => {
+            for p in parts {
+                walk_exprs_in_expr(p, f);
+            }
+        }
+        Stmt::If {
+            branches,
+            else_body,
+            line,
+        } => {
+            // Условията наследяват реда на `If` — това е „къде да се гледа" за
+            // извикване-израз (`If Two(1) Then`).
+            let at = if *line > 0 { Some(*line) } else { None };
+            for (c, b) in branches {
+                walk_exprs_in_expr_at(c, at, f);
+                walk_exprs_in_body(b, f);
+            }
+            if let Some(b) = else_body.as_deref() {
+                walk_exprs_in_body(b, f);
+            }
+        }
+        Stmt::For {
+            start,
+            end,
+            step,
+            body,
+            ..
+        } => {
+            walk_exprs_in_expr(start, f);
+            walk_exprs_in_expr(end, f);
+            if let Some(st) = step {
+                walk_exprs_in_expr(st, f);
+            }
+            walk_exprs_in_body(body, f);
+        }
+        Stmt::ForEach { iterable, body, .. } => {
+            walk_exprs_in_expr(iterable, f);
+            walk_exprs_in_body(body, f);
+        }
+        Stmt::DoWhile { cond, body, .. } | Stmt::While { cond, body } => {
+            walk_exprs_in_expr(cond, f);
+            walk_exprs_in_body(body, f);
+        }
+        Stmt::With { target, body } => {
+            walk_exprs_in_expr(target, f);
+            walk_exprs_in_body(body, f);
+        }
+        Stmt::SelectCase { subject, arms } => {
+            walk_exprs_in_expr(subject, f);
+            for arm in arms {
+                walk_exprs_in_clause(&arm.clause, None, f);
+                walk_exprs_in_body(&arm.body, f);
+            }
+        }
+        Stmt::Dim { decls } => {
+            for d in decls {
+                if let Some(init) = &d.init {
+                    walk_exprs_in_expr(init, f);
+                }
+                if let Some(bounds) = &d.bounds {
+                    for (a, b) in bounds {
+                        walk_exprs_in_expr(a, f);
+                        walk_exprs_in_expr(b, f);
+                    }
+                }
+            }
+        }
+        Stmt::Open { path, file_num, .. } => {
+            walk_exprs_in_expr(path, f);
+            walk_exprs_in_expr(file_num, f);
+        }
+        Stmt::CloseFiles { file_num } => {
+            if let Some(e) = file_num {
+                walk_exprs_in_expr(e, f);
+            }
+        }
+        Stmt::PrintFile {
+            file_num, parts, ..
+        } => {
+            walk_exprs_in_expr(file_num, f);
+            for p in parts {
+                walk_exprs_in_expr(p, f);
+            }
+        }
+        Stmt::WriteFile { file_num, parts } => {
+            walk_exprs_in_expr(file_num, f);
+            for p in parts {
+                walk_exprs_in_expr(p, f);
+            }
+        }
+        Stmt::LineInputFile { file_num, .. } => walk_exprs_in_expr(file_num, f),
+        Stmt::InputFile { file_num, .. } => walk_exprs_in_expr(file_num, f),
+        Stmt::SeekFile { file_num, pos } => {
+            walk_exprs_in_expr(file_num, f);
+            walk_exprs_in_expr(pos, f);
+        }
+        Stmt::GetFile { file_num, pos, .. } => {
+            walk_exprs_in_expr(file_num, f);
+            if let Some(p) = pos {
+                walk_exprs_in_expr(p, f);
+            }
+        }
+        Stmt::Erase { .. }
+        | Stmt::WithExprStmt { .. }
+        | Stmt::Exit { .. }
+        | Stmt::Nop
+        | Stmt::Label { .. }
+        | Stmt::GoTo { .. }
+        | Stmt::OnError { .. }
+        | Stmt::Resume { .. } => {}
+    }
 }
 
 fn body_has_on_error(body: &[Stmt]) -> bool {
@@ -671,6 +1117,7 @@ fn collect_decls_into(body: &[Stmt], out: &mut Vec<crate::ast::Decl>) {
             Stmt::If {
                 branches,
                 else_body,
+                ..
             } => {
                 for (_, b) in branches {
                     collect_decls_into(b, out);
@@ -862,6 +1309,7 @@ fn collect_for_vars(body: &[Stmt], out: &mut Vec<String>) {
             Stmt::If {
                 branches,
                 else_body,
+                ..
             } => {
                 for (_, b) in branches {
                     collect_for_vars(b, out);
@@ -886,7 +1334,11 @@ fn collect_for_vars(body: &[Stmt], out: &mut Vec<String>) {
 /// Събира имената, които се **четат** (не target на `=`, не член след `.`).
 fn collect_reads(stmt: &Stmt, out: &mut Vec<String>) {
     match stmt {
-        Stmt::Assign { target, value } => {
+        Stmt::Assign {
+            target,
+            value,
+            line: _,
+        } => {
             // `x = 5` — `target` е име, което се ЧЕТЕ заедно с присвояването
             // (VBA го брои като употреба; при `Option Explicit` трябва да е
             // декларирано). `Let`/`Set` са изрични и също изискват декларация.
@@ -926,6 +1378,7 @@ fn collect_reads(stmt: &Stmt, out: &mut Vec<String>) {
         Stmt::If {
             branches,
             else_body,
+            ..
         } => {
             for (c, b) in branches {
                 expr_reads(c, out);
@@ -1039,6 +1492,8 @@ fn expr_reads(e: &Expr, out: &mut Vec<String>) {
         }
         Expr::Unary { operand, .. } => expr_reads(operand, out),
         Expr::Paren(inner) => expr_reads(inner, out),
+        // `Name:=value` — вътрешният израз се чете като всеки друг.
+        Expr::Named { value, .. } => expr_reads(value, out),
         _ => {}
     }
 }
@@ -1054,6 +1509,17 @@ mod tests {
 
     fn codes(issues: &[Issue]) -> Vec<&'static str> {
         issues.iter().map(|i| i.code).collect()
+    }
+
+    /// Изпълнява `src` и връща редовете от `Debug.Print` (както
+    /// `tests/doc_bugs.rs`). Ползва се за поведението на аргументите, което
+    /// е свързано с L13 (празна позиция, `name:=`).
+    fn run(src: &str) -> Vec<String> {
+        let mut i = crate::interp::Interp::new();
+        i.load(src).expect("load");
+        i.call("Main", &[]).expect("call");
+        let lines = i.output.borrow().lines.clone();
+        lines
     }
 
     // --- L1: Type/Enum след процедура ---------------------------------------
@@ -1084,6 +1550,427 @@ Sub First()
 End Sub
 ";
         assert!(codes(&check(src)).is_empty());
+    }
+
+    // --- L1 / R18: module-level декларация след процедура ---------------------
+
+    #[test]
+    fn r18_public_const_after_procedure_is_error() {
+        // Измерено в реален Excel 16.0 (2026-12-24): този модул НЕ се
+        // компилира — `Only comments may appear after End Sub`.
+        let src = "\
+Sub Main()
+    Debug.Print \"ran\"
+End Sub
+
+Public Const LATE_CONST As Long = 27
+";
+        let issues = check(src);
+        assert!(codes(&issues).contains(&"L1"), "expected L1: {:?}", issues);
+    }
+
+    #[test]
+    fn r18_private_dim_after_procedure_is_error() {
+        let src = "\
+Sub Main()
+End Sub
+
+Private mCount As Long
+";
+        let issues = check(src);
+        assert!(codes(&issues).contains(&"L1"), "expected L1: {:?}", issues);
+    }
+
+    #[test]
+    fn r18_const_before_procedure_is_ok() {
+        let src = "\
+Public Const EARLY_CONST As Long = 27
+
+Sub Main()
+    Debug.Print EARLY_CONST
+End Sub
+";
+        let issues = check(src);
+        assert!(codes(&issues).is_empty(), "unexpected: {:?}", issues);
+    }
+
+    #[test]
+    fn r18_module_fields_with_no_procedures_are_ok() {
+        // Реален случай: модул, който започва с `Public Const`, после има
+        // `Private` полета и процедури СЛЕД тях.
+        //
+        // Първата версия на проверката слагаше `first_proc_line` още при
+        // `Private m_rates` → всяко следващо поле ставаше „след процедура"
+        // и целият модул светваше с фалшив L1.
+        let src = "\
+Attribute VB_Name = \"modSample\"
+Option Explicit
+
+Public Const FX_PER_UNIT As Double = 1.95583
+
+Private m_rates As Variant
+Private m_cacheDate As Double
+Private m_cacheLabel As String
+
+Public Function Fx_PerUnit() As Double
+    Fx_PerUnit = FX_PER_UNIT
+End Function
+";
+        let issues = check(src);
+        assert!(codes(&issues).is_empty(), "false L1: {:?}", issues);
+    }
+
+    // --- L13 / R19: извикване с по-малко аргументи ---------------------------
+
+    #[test]
+    fn r19_call_with_too_few_arguments_is_error() {
+        // Измерено в реален Excel 16.0: `Two 1` при `Sub Two(a, b)` →
+        // COMPILE ERROR `Argument not optional`.
+        let src = "\
+Sub Main()
+    Two 1
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            codes(&issues).contains(&"L13"),
+            "expected L13: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_call_reports_the_line_of_the_call() {
+        // AST-ът пази реда на `CallStmt` (ново поле `line`), за да може
+        // съобщението да води до реда, не само до името на процедурата.
+        let src = "\
+Sub Main()
+    Debug.Print \"one\"
+    Debug.Print \"two\"
+    Two 1
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+";
+        let issue = check(src)
+            .into_iter()
+            .find(|i| i.code == "L13")
+            .expect("L13");
+        assert_eq!(issue.line, 4, "the call is on line 4");
+    }
+
+    #[test]
+    fn r19_optional_parameter_is_not_required() {
+        // `Optional` (със или без default) не се брои за задължителен.
+        let src = "\
+Sub Main()
+    Greet \"Ada\"
+End Sub
+
+Private Sub Greet(ByVal name As String, Optional ByVal greeting As String = \"Hello\")
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            !codes(&issues).contains(&"L13"),
+            "Optional must not be required: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_optional_without_default_is_not_required() {
+        // `Optional x` без `= default` — задължителен не е.
+        let src = "\
+Sub Main()
+    Greet \"Ada\"
+End Sub
+
+Private Sub Greet(ByVal name As String, Optional ByVal greeting As String)
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            !codes(&issues).contains(&"L13"),
+            "Optional without a default: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_param_array_is_not_required() {
+        // `ParamArray` е по избор — `Sum` без аргументи е валидно.
+        let src = "\
+Sub Main()
+    Sum
+End Sub
+
+Private Sub Sum(ParamArray nums() As Variant)
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            !codes(&issues).contains(&"L13"),
+            "ParamArray must not be required: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_full_argument_call_is_ok() {
+        let src = "\
+Sub Main()
+    Two 1, 2
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+";
+        let issues = check(src);
+        assert!(codes(&issues).is_empty(), "unexpected: {:?}", issues);
+    }
+
+    // --- Arguments: blank positions and `name:=` (parser + interpreter) -----
+
+    /// Пазител за самия обхождащ код: `walk_exprs_in_body` трябва да подава
+    /// **и** statement-извикването, **и** извикванията-изрази, включително във
+    /// вложени блокове. Точно тук L13 се чупеше тихо: `CallStmt` се виждаше
+    /// само през аргументите си, а `If`-условие не се обхождаше.
+    #[test]
+    fn r19_walker_sees_statement_and_expression_calls() {
+        let src = "\
+Sub Main()
+    Two 1
+    If Three(1) > 0 Then
+        x = Three(2)
+    End If
+End Sub
+";
+        let m = crate::parser::parse(src).expect("parse");
+        let mut seen: Vec<(String, Option<usize>)> = Vec::new();
+        for p in &m.procedures {
+            walk_exprs_in_body(&p.body, &mut |e, line| {
+                if let Expr::Call { name, .. } = e {
+                    seen.push((name.clone(), line));
+                }
+            });
+        }
+        assert_eq!(
+            seen,
+            vec![
+                ("Two".to_string(), Some(2)),
+                ("Three".to_string(), Some(3)),
+                ("Three".to_string(), Some(4)),
+            ],
+            "a statement call and a value assignment carry their own line; \
+             the `If` condition carries the `If` line"
+        );
+    }
+
+    #[test]
+    fn r19_blank_position_does_not_shift_later_arguments() {
+        // Преди: `Blank 1, , 3` стигаше като 2 аргумента, значи `3` ставаше
+        // `b`, а `c` получаваше `Empty` — тихо грешен резултат.
+        let out = run("\
+Sub Main()
+    Blank 1, , 3
+End Sub
+Private Sub Blank(ByVal a As Long, ByVal b As Long, ByVal c As Long)
+    Debug.Print a & \"/\" & (b = Empty) & \"/\" & c
+End Sub
+");
+        assert_eq!(out, vec!["1/True/3"]);
+    }
+
+    #[test]
+    fn r19_named_argument_binds_its_parameter() {
+        // Преди парсерът изхвърляше `b:=` и `2` ставаше първи аргумент.
+        let out = run("\
+Sub Main()
+    Named 1, b:=2
+End Sub
+Private Sub Named(ByVal a As Long, ByVal b As Long)
+    Debug.Print a & \"/\" & b
+End Sub
+");
+        assert_eq!(out, vec!["1/2"]);
+    }
+
+    #[test]
+    fn r19_call_inside_if_condition_is_checked() {
+        // Извикване-израз (`x = Two(1)`, `If Two(1) Then`) е най-честият вид.
+        // Ранната версия обхождаше само `CallStmt` и го пропускаше.
+        let src = "\
+Sub Main()
+    If Two(1) > 0 Then
+        Debug.Print \"x\"
+    End If
+End Sub
+
+Private Function Two(ByVal a As Long, ByVal b As Long) As Long
+    Two = a + b
+End Function
+";
+        let issues = check(src);
+        // `If Two(1) > 0 Then` is inside `Main`, which starts on line 1.
+        assert!(
+            codes(&issues).contains(&"L13"),
+            "expected L13: {:?}",
+            issues
+        );
+        assert!(
+            issues.iter().any(|i| i.code == "L13" && i.line > 0),
+            "an expression call must still point at a line: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_call_inside_assign_and_nested_blocks_is_checked() {
+        // Вложено: стойност на присвояване вътре в `For` вътре в `With`.
+        let src = "\
+Sub Main()
+    Dim n As Long
+    With Nothing
+        For i = 1 To 2
+            n = Two(1)
+        Next i
+    End With
+End Sub
+
+Private Function Two(ByVal a As Long, ByVal b As Long) As Long
+    Two = a + b
+End Function
+";
+        let issues = check(src);
+        assert!(
+            codes(&issues).contains(&"L13"),
+            "expected L13: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_skips_member_calls_and_arrays_with_the_same_name() {
+        // Лъжливи случаи, които НЕ бива да дават L13:
+        //   * `Two` е процедура с 2 параметъра, но `coll.Add x` е член;
+        //   * `Two(1)` върху променлива-масив не е извикване на процедурата.
+        let src = "\
+Sub Main()
+    Dim Two(1) As Long
+    Dim d As Object
+    Set d = CreateObject(\"Scripting.Dictionary\")
+    d.Add 1, 2
+    Two(0) = 5
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+";
+        let issues = check(src);
+        assert!(codes(&issues).is_empty(), "false L13: {:?}", issues);
+    }
+
+    #[test]
+    fn r19_named_argument_fills_its_position() {
+        // `Two(b:=2)` при `Sub Two(a, b)` подава втория параметър → `a` липсва.
+        // И обратното: `Two(1, b:=2)` е пълно извикване.
+        let missing_first = check(
+            "\
+Sub Main()
+    Two b:=2
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+",
+        );
+        assert!(
+            codes(&missing_first).contains(&"L13"),
+            "expected L13: {:?}",
+            missing_first
+        );
+
+        let complete = check(
+            "\
+Sub Main()
+    Two 1, b:=2
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+",
+        );
+        assert!(
+            codes(&complete).is_empty(),
+            "named arg fills position 2: {:?}",
+            complete
+        );
+    }
+
+    #[test]
+    fn r19_blank_argument_position_is_still_missing() {
+        // `Two 1,` подава първия и **празна** втора позиция → Excel: грешка.
+        let src = "\
+Sub Main()
+    Two 1,
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            codes(&issues).contains(&"L13"),
+            "a blank position is not a value: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_unknown_named_argument_is_not_judged() {
+        // `Range.Find(What:="*")` — named аргумент, който процедурата не
+        // познава → най-вероятно е COM метод, не тя. Не се съди (false
+        // positive е по-скъп от пропуснат бъг).
+        let src = "\
+Sub Main()
+    Find What:=\"*\"
+End Sub
+
+Private Sub Find(ByVal a As Long)
+End Sub
+";
+        let issues = check(src);
+        assert!(
+            codes(&issues).is_empty(),
+            "unknown named arg must not be judged: {:?}",
+            issues
+        );
+    }
+
+    #[test]
+    fn r19_property_get_is_not_a_procedure_call() {
+        // `usrMeas(7)` е четене на свойство (Property Get), не извикване с
+        // липсващ аргумент. `tests/parser_features.rs` ползва такава форма.
+        let src = "\
+Sub Main()
+    Debug.Print usrMeas(7)
+End Sub
+
+Public Property Get usrMeas(ByVal usrId As Long, Optional ByVal unit As String = \"kg\") As Double
+    usrMeas = usrId
+End Property
+";
+        let issues = check(src);
+        assert!(
+            codes(&issues).is_empty(),
+            "Property Get must not be judged: {:?}",
+            issues
+        );
     }
 
     // --- L3: литерално деление на нула --------------------------------------

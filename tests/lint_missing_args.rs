@@ -1,0 +1,216 @@
+//! Lint L13 (`Argument not optional`) and the L1 extension, through the real
+//! binary.
+//!
+//! Why a separate file and not only unit tests: L13 is a **new exit code 1**
+//! for code that used to pass `--lint`. A wrong positive breaks CI for real
+//! users, so both directions are locked here:
+//!
+//! * code that Excel compiles must stay silent and exit `0`;
+//! * code Excel refuses must be reported, on the **exact line**.
+//!
+//! The samples below were run against the binary when this test was written
+//! (`cargo run -- --lint scripts/_tmp_bad.bas`), and the expected output is
+//! what it printed.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+/// Path to the compiled CLI binary (`target/debug/vba-emulator[.exe]`).
+///
+/// Тестовите изпълними файлове на това репо се намират в
+/// `target/debug/build/<hash>/out/`, а CLI бинарникът — в `target/debug/`, значи
+/// се търси **нагоре** по дървото, а не с фиксиран брой нива (точното
+/// разстояние зависи от профила и от `build.rs`).
+fn binary() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "vba-emulator.exe"
+    } else {
+        "vba-emulator"
+    };
+    let mut dir = std::env::current_exe().ok()?;
+    for _ in 0..8 {
+        dir = dir.parent()?.to_path_buf();
+        let candidate = dir.join(name);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// Skips the test when the binary is missing (e.g. `cargo test --lib`).
+macro_rules! need_bin {
+    () => {
+        match binary() {
+            Some(b) => b,
+            None => {
+                eprintln!("skipping: build the CLI first (cargo build --all-targets)");
+                return (String::new(), 0);
+            }
+        }
+    };
+}
+
+/// Writes `src` to a temp `.bas` and returns `(stdout, exit_code)` of `--lint`.
+fn lint(name: &str, src: &str) -> (String, i32) {
+    let bin = need_bin!();
+    let dir = std::env::temp_dir().join(format!("vba_l13_{}_{}", name, std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::create_dir_all(&dir);
+    let file = dir.join("sample.bas");
+    fs::write(&file, src).expect("write sample");
+    let out = Command::new(bin)
+        .arg("--lint")
+        .arg(&file)
+        .output()
+        .expect("run the CLI");
+    let _ = fs::remove_dir_all(&dir);
+    (
+        String::from_utf8_lossy(&out.stdout).to_string(),
+        out.status.code().unwrap_or(-1),
+    )
+}
+
+/// Lines of every `L13` report, in order of appearance.
+fn l13_lines(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter(|l| l.contains("L13"))
+        .filter_map(|l| {
+            let start = l.find("(line ")? + "(line ".len();
+            let rest = &l[start..];
+            let end = rest.find(')')?;
+            Some(rest[..end].to_string())
+        })
+        .collect()
+}
+
+/// The kind of code real macros contain: procedure names that collide with
+/// dictionary members, implicit `.Item` reads, `Function` index access, named
+/// arguments, `ParamArray`, `Optional` without a default, `Property Get`.
+/// Excel compiles it, so `--lint` must stay silent (exit 0).
+const CLEAN: &str = r#"Option Explicit
+
+Private Enum Colour
+    Red
+    Blue = 10
+End Enum
+
+Public Const FX_PER_UNIT As Double = 1.95583
+
+Private m_rates As Variant
+Private m_cacheLabel As String
+
+Public Sub Main()
+    Dim d As Object
+    Set d = CreateObject("Scripting.Dictionary")
+    d.Add "a", 1
+    Debug.Print d("a")
+    Debug.Print d.Exists("a")
+    Debug.Print Item(1)
+
+    Dim arr(2) As Long
+    arr(0) = 7
+    Debug.Print arr(0)
+
+    Debug.Print Greet("Ada")
+    Debug.Print Greet("Ada", "Hi")
+    Debug.Print SumAll(1, 2, 3)
+    Debug.Print SumAll()
+    Debug.Print Total(2, 3)
+    Debug.Print Total(2, b:=3)
+
+    If Item(1) > 0 Then
+        Debug.Print "positive"
+    End If
+End Sub
+
+Private Function Item(ByVal i As Long) As Long
+    Item = i * 10
+End Function
+
+Private Function Greet(ByVal name As String, Optional ByVal greeting As String = "Hello") As String
+    Greet = greeting & " " & name
+End Function
+
+Private Function SumAll(ParamArray nums() As Variant) As Long
+    Dim v As Variant
+    For Each v In nums
+        SumAll = SumAll + v
+    Next v
+End Function
+
+Private Function Total(ByVal a As Long, ByVal b As Long) As Long
+    Total = a + b
+End Function
+"#;
+
+#[test]
+fn clean_code_has_no_l13_and_exits_zero() {
+    let (stdout, code) = lint("clean", CLEAN);
+    assert!(
+        l13_lines(&stdout).is_empty(),
+        "false positive on code Excel compiles:\n{}",
+        stdout
+    );
+    assert_eq!(code, 0, "clean code must exit 0:\n{}", stdout);
+}
+
+#[test]
+fn statements_and_expression_calls_report_their_exact_lines() {
+    // Line map of BAD below (the literal starts on the `Option Explicit` line):
+    //   1 Option Explicit · 2 Sub Main() · 3 `Two 1` · 4 `If Two(1)` ·
+    //   7 `Total 1, 2` · 8 `Blank 1,` · 20 `Public Const` after `End Sub`
+    const BAD: &str = r#"Option Explicit
+Sub Main()
+    Two 1
+    If Two(1) > 0 Then
+        Debug.Print "x"
+    End If
+    Total 1, 2
+    Blank 1,
+End Sub
+
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+
+Private Sub Total(ByVal a As Long, ByVal b As Long, ByVal c As Long)
+End Sub
+
+Private Sub Blank(ByVal a As Long, ByVal b As Long)
+End Sub
+
+Public Const LATE_CONST As Long = 27
+"#;
+    let (stdout, code) = lint("bad", BAD);
+    assert_eq!(
+        l13_lines(&stdout),
+        vec!["3", "4", "7", "8"],
+        "every call with a missing required parameter, on its line:\n{}",
+        stdout
+    );
+    assert!(
+        stdout.contains("L1 (line 20)"),
+        "a declaration after `End Sub` is L1:\n{}",
+        stdout
+    );
+    assert_eq!(code, 1, "errors must exit 1:\n{}", stdout);
+}
+
+#[test]
+fn named_argument_at_its_position_is_not_a_missing_one() {
+    // `Total 1, c:=3` fills positions 0 and 2; `b` is missing → L13 on line 3.
+    let (stdout, code) = lint(
+        "named",
+        r#"Sub Main()
+    Total 1, c:=3
+End Sub
+
+Private Sub Total(ByVal a As Long, ByVal b As Long, ByVal c As Long)
+End Sub
+"#,
+    );
+    assert_eq!(l13_lines(&stdout), vec!["2"], "{}", stdout);
+    assert_eq!(code, 1);
+}

@@ -12,11 +12,11 @@ Source: https://github.com/bained/vba-emulator
 
 
 <!-- ===== docs/ai/llms.txt ===== -->
-# vba-emulator 1.0.4
+# vba-emulator 1.0.5
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 610 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 632 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -97,14 +97,14 @@ vba-emulator --lint hello.vba     # check only, no execution
 - [CLI reference](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/02-cli.md) — every flag, every exit code
 - [Sandbox](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `%TEMP%\vba_sandbox` by default; `--sandbox off`, `Err 52` escape
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `--allow-shell` is **off** by default; `Shell` vs `ShellWait`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L12, the errors Excel would give
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — L1–L13, the errors Excel would give
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Collection, Dictionary, class modules
 - [LIMITS](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/limits.md) — **what does NOT work; read this early**
 - [Working with AI](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/ai-workflow.md) — how to prompt for correct macros
 - [Fidelity fixes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/_FIXED.md) — every behaviour realigned with Excel, with the measurement
 - [Sandbox modes](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/03-sandbox.md) — `--sandbox off`, file access
 - [Shell](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/04-shell.md) — `Shell`, `ShellWait`, `--allow-shell`
-- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L12
+- [Linter](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/05-lint.md) — rules L1-L13
 - [Objects](https://raw.githubusercontent.com/bained/vba-emulator/main/docs/ai/06-objects.md) — Dictionary, Collection, class modules
 
 ### Syntax
@@ -158,7 +158,7 @@ Misc (7): [Beep](https://raw.githubusercontent.com/bained/vba-emulator/main/docs
 | Know which flag to pass | `02-cli.md` |
 | Read/write a real file on disk | `03-sandbox.md` |
 | Run an external program | `04-shell.md` — needs `--allow-shell` |
-| Fix a lint error | `05-lint.md` — L1–L12 |
+| Fix a lint error | `05-lint.md` — L1–L13 |
 | Use a Collection / Dictionary / class | `06-objects.md` |
 | Read a folder / check a file exists | `builtins/files/_all.md` |
 | "Why is `FileLen` 0 / `GetAttr` 32?" | `builtins/files/filelen.md`, `getattr.md` |
@@ -498,7 +498,7 @@ next begins). After the files, the next word is the procedure to run
 (default `Main`), and everything after it is passed to that procedure as
 `String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.4`.
+Verified behaviour of `vba-emulator 1.0.5`.
 
 ## Options
 
@@ -513,7 +513,7 @@ Verified behaviour of `vba-emulator 1.0.4`.
 | `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
 | `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.4` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.5` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -960,10 +960,10 @@ Only a command line that cannot be started at all raises `Err 53`.
 
 
 <!-- ===== docs/ai/05-lint.md ===== -->
-# Linter — L1 to L12
+# Linter — L1 to L13
 
 > `--lint` reports errors a **real Excel** would raise, without running
-> anything. 12 rules. Safe on untrusted code.
+> anything. 14 rules. Safe on untrusted code.
 
 ```
 vba-emulator --lint file.vba
@@ -998,7 +998,7 @@ stderr unless the file cannot be read.
 
 | # | Severity | What it catches | Why Excel cares |
 |---|---|---|---|
-| **L1** | Error | `Type` / `Enum` declared **after** the first procedure | Excel refuses to compile a module that declares them after code |
+| **L1** | Error | `Type` / `Enum` / `Dim` / `Const` / `Public`/`Private` **declared after** the first procedure | Excel refuses to compile: *"Only comments may appear after End Sub"* |
 | **L2** | Error | Undeclared variable in a module with `Option Explicit` | Excel: *"Variable not defined"* |
 | **L3** | Error | `1 / 0` with **literal** operands | Compile-time division by zero in Excel; a variable divisor is not flagged |
 | **L4** | Error | `Dim n As Integer` initialised with a literal outside `-32768..32767` | Integer overflow — Excel raises `Err 6` |
@@ -1010,6 +1010,7 @@ stderr unless the file cannot be read.
 | **L10** | Error | `Print #f` with **no** arguments | **COMPILE ERROR** — use `Print #f, ""` for a blank line |
 | **L11** | Error | `Len(<numeric literal>)` | **COMPILE ERROR** — `Len` takes `String` or `Variant` |
 | **L12** | Error | The **same procedure name twice** with the **same kind** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
+| **L13** | Error | Calling a procedure with **fewer arguments** than its required parameters | *"Argument not optional"* — **COMPILE ERROR** |
 
 ⚠️ **L12 does not fire for `Property Get` + `Property Let`/`Set`.** In Excel
 those are **one** property with two accessors — the standard read/write
@@ -1018,6 +1019,80 @@ check compares the **kind** as well as the name.
 
 **Only L7 is a warning.** Every other rule is something Excel would
 refuse or fail on, which is why `--lint` exits `1` for them.
+
+### L1 also covers `Dim` / `Const` after a procedure
+
+Measured against **Excel 16.0** in a real workbook (2026-12-24). A
+declaration may appear **only before** the first procedure:
+
+```vb
+Sub Main()
+    Debug.Print "ran"
+End Sub
+
+Public Const LATE_CONST As Long = 27   ' ❌ COMPILE ERROR
+```
+
+Excel says *"Only comments may appear after End Sub, End Function, or End
+Property"*. Before this rule the emulator **ran** such a module and
+`--lint` said OK — and the failure only appeared as a **modal dialog**
+when the workbook was opened in Excel, which COM cannot see (the process
+looks like it "hangs"). `Type`/`Enum` were already covered; `Dim`,
+`Const` and `Public`/`Private` variables now are too.
+
+### L13 — `Argument not optional`
+
+A call that leaves a **required parameter** without a value is a compile
+error in Excel, even though the syntax looks fine:
+
+```vb
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+
+Two 1                        ' ❌ COMPILE ERROR: Argument not optional
+Two 1, 2                     ' ✅
+Two b:=2                     ' ❌ `a` is still missing
+Two , 2                      ' ❌ a blank position is not a value
+```
+
+The check is **per position**, not "fewer arguments than parameters":
+`Two 1, 2` against `Sub Two(a, b, c)` is an error (`c` has no value), and
+`Two , 2` is an error because the first position is empty.
+
+Parameters declared `Optional` (with or without `= default`) and
+`ParamArray` **do not count** as required, so these are fine:
+
+```vb
+Sub Greet(name As String, Optional greeting As String = "Hello")
+Sub Sum(ParamArray nums() as Variant)
+```
+
+**Every call is checked**, not only the statement form: `x = Two(1)`,
+`If Two(1) Then`, `For i = Two(1) To 5`, `Debug.Print Two(1)`, inside
+`With`, `Select Case` and any nested block. The report carries the line of
+the statement (an expression inside `If` reports the `If` line):
+
+```
+ERROR L13 (line 5): `Two` is called without required parameter(s) `b` - Excel says "Argument not optional" (measured 2026-12-24). In `Main`.
+```
+
+**Why it matters:** the emulator used to fill the missing argument with
+`Empty` and carry on. The error then surfaced somewhere else entirely —
+or never — which is the most expensive kind of bug to diagnose.
+
+✅ **What is deliberately NOT reported** (a false positive costs more than
+a missed bug — it breaks `--lint` for code Excel compiles):
+
+| Case | Why it is skipped |
+|---|---|
+| `obj.Method x`, `Me.Hide`, `Err.Raise` | a member, not a procedure of this module |
+| `arr(i)` where `arr` is an array (`Function arr(i)` also exists) | indexing, not a call |
+| a `Function` that lives in **another** module | `--lint` sees one file; `main` also warns on cross-file name clashes (L12) |
+| a named argument the procedure does not declare (`Find(What:="*")`) | the call is for something else (a COM method) |
+| `Property Get` read (`usrMeas(7)`) | reading a property, not a call with a missing argument |
+
+The behaviour is locked end to end in `tests/lint_missing_args.rs`: clean
+macro-shaped code must stay silent and exit `0`.
 
 ⚠️ **Several files at once.** `vba-emulator --lint a.bas b.cls` checks
 each file and prints `== <file> ==` headers with `<file>: ` prefixes on
@@ -1412,7 +1487,7 @@ QuickSort ks, LBound(ks), UBound(ks)
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.4`.
+> Every claim below is verified against `vba-emulator 1.0.5`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.
@@ -1564,12 +1639,12 @@ manual character loop.
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
 
-## 5b. No longer limits — fixed in v1.0.4
+## 5b. No longer limits — fixed in v1.0.4 / v1.0.5
 
 These were **silent** wrong answers before v1.0.4 (a report printed `0`
 with no error). They now match Excel, so **do use them**:
 
-| Feature | Before v1.0.4 | Now |
+| Feature | Before | Now |
 |---|---|---|
 | `ByRef` parameter, whole variable (`b = n`, `s = tmp`) | caller kept the old value — **silently** | ✅ reaches the caller |
 | `ReDim v(5)` on a `ByRef` Variant parameter | caller's array vanished (`IsArray` → `False`) | ✅ resizes the caller's array |
@@ -1588,6 +1663,10 @@ with no error). They now match Excel, so **do use them**:
 | module variable written via a call **through another module** | write silently dropped — a test harness reported `0 PASS` with exit 0 | ✅ works (v1.0.4) |
 | `--project <dir> <Procedure>` | `--project cannot be combined with file arguments` | ✅ runs that procedure (v1.0.4) |
 | `--project` over a folder of `.vba` files | `no .bas/.cls files found` | ✅ `.bas`, `.cls` and `.vba` (v1.0.4) |
+| `Dim`/`Const`/`Public`/`Private` **after** a procedure | `--lint` OK, the module **ran** — Excel refuses to compile it | ✅ lint **L1** (measured 2026-12-24) |
+| call with **fewer arguments** than required parameters | missing argument became `Empty`; the error surfaced elsewhere or never | ✅ lint **L13** `Argument not optional` (measured 2026-12-24) |
+| `Foo(b:=2)` — a **named** argument bound to its position | `2` was passed as the **first** argument (name dropped at parse) | ✅ it fills parameter `b` (measured 2026-12-24) |
+| `Foo a, , c` — a blank position in the middle | the blank was dropped, `c` became the 2nd argument | ✅ `c` stays 3rd, blank is `Empty` (measured 2026-12-24) |
 
 ⚠️ **What `ByRef` does NOT reach**: a `ByVal` parameter (a copy, by design)
 and an **expression** such as `AddOne n + 1` — there is no variable to

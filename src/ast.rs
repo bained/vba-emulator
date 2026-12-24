@@ -46,6 +46,22 @@ pub enum Expr {
         target: Box<Expr>,
         index: Vec<Expr>,
     },
+    /// Named аргумент `Name:=value` — **само** в списък с аргументи.
+    ///
+    /// Почти навсякъде името е без значение (COM методите го игнорират), затова
+    /// интерпретаторът вижда само `value` (`Expr::Named` се оценява като
+    /// вътрешния израз — виж `Interp::eval`).
+    ///
+    /// **Защо все пак се пази:** `Foo(b:=2)` при `Sub Foo(a, b)` подава
+    /// стойността на **втория** параметър. Преди името се изхвърляше и `2`
+    /// ставаше първи аргумент — тихо грешен резултат, а `Foo(b:=2)` за
+    /// `Sub Foo(a, b)` изобщо не можеше да се различи от липсващ аргумент
+    /// (lint L13). Реалният код ползва `Find(What:="*")`,
+    /// `Application.Run(..., Type:=1)`.
+    Named {
+        name: String,
+        value: Box<Expr>,
+    },
     Binary {
         op: BinOp,
         left: Box<Expr>,
@@ -95,7 +111,14 @@ pub enum Stmt {
     /// `Dim x As Long, y As String`
     Dim { decls: Vec<Decl> },
     /// `x = expr` (implicit Let)
-    Assign { target: String, value: Expr },
+    ///
+    /// `line` (1-based) е редът на statement-а; `0` = неизвестен. Ползва се от
+    /// lint L13 (извикване-израз `x = Two(1)` трябва да води до реда).
+    Assign {
+        target: String,
+        value: Expr,
+        line: usize,
+    },
     /// `Let x = expr`
     Let { target: String, value: Expr },
     /// `Set x = expr`
@@ -163,7 +186,18 @@ pub enum Stmt {
     /// `Assign { target, value: Empty }`, значи фиксиран масив изчезваше.
     Erase { target: String },
     /// Извикване като statement: `Foo bar, baz` / `Call Foo(bar, baz)`
-    CallStmt { name: String, args: Vec<Expr> },
+    CallStmt {
+        name: String,
+        args: Vec<Expr>,
+        /// Ред на извикването (1-based); `0` = неизвестен (AST, строен на ръка).
+        ///
+        /// Защо е на statement-а, а не на всяко `Expr`: AST-ът не пази позиция,
+        /// а линтерът (L13 `Argument not optional`) трябва да каже **къде** е
+        /// грешното извикване. Точното решение е `line` на всеки `Stmt`/
+        /// `Expr`; тук е достатъчно за грешката, която иначе се виждаше чак
+        /// в Excel (измерено 2026-12-24).
+        line: usize,
+    },
     /// `Debug.Print expr1; expr2, ...`
     DebugPrint { parts: Vec<Expr>, trailing: bool },
     /// `Debug.Assert cond` — при false логва assertion failure.
@@ -173,6 +207,13 @@ pub enum Stmt {
     If {
         branches: Vec<(Expr, Vec<Stmt>)>,
         else_body: Option<Vec<Stmt>>,
+        /// Редът на `If` (1-based); `0` = не е записан.
+        ///
+        /// Слага се **само** когато е нужен (линтер L13: извикване-израз в
+        /// условието/`Case` няма собствен ред в AST-а). `0` не променя
+        /// `PartialEq`, значи строения на ръка AST и тестовете остават
+        /// същите.
+        line: usize,
     },
     /// `For i = start To end [Step step] ... Next [i]`
     For {
@@ -454,10 +495,23 @@ pub struct ProcedureDef {
     ///
     /// Дължината е винаги `params.len()` (`true` = ByRef).
     pub param_byref: Vec<bool>,
+    /// `true` за всеки параметър, деклариран с `Optional`.
+    ///
+    /// **Защо е нужно:** без него `Optional` се изхвърляше при парсване и
+    /// `param_defaults[i] == None` не можеше да различи „задължителен без
+    /// default" от „Optional без default". `Sub Two(a, b)` извикано като
+    /// `Two 1` минаваше тихо, а Excel дава compile error
+    /// *`Argument not optional`* (измерено, 2026-12-24). Виж lint L13.
+    ///
+    /// Дължината е винаги `params.len()` (`true` = Optional).
+    pub param_optional: Vec<bool>,
     pub kind: ProcedureKind,
     /// `true` ако е декларирана като `Public` (или без модификатор)
     pub is_public: bool,
     pub body: Vec<Stmt>,
+    /// Редът на декларацията на процедурата (1-based); `0` = неизвестен.
+    /// Нужен е на lint L13 за извикване-израз, за което AST-ът не пази ред.
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -485,6 +539,27 @@ pub struct Module {
     pub first_proc_line: Option<usize>,
     /// Тип на декларацията за `Type` (за L5: `Public Type` в `.bas`).
     pub udt_visibility: Vec<(String, bool)>,
+    /// Редовете на **всички** module-level декларации (`Dim`, `Const`,
+    /// `Public`/`Private Const`), 1-based — по една стойност за всяка
+    /// декларация, в реда на `module.decls`.
+    ///
+    /// **Защо е нужно:** `Type`/`Enum` имаха `type_enum_lines`, но `Dim`/
+    /// `Const` не записваха ред. Затова `Public Const X = 27` **след** `End
+    /// Sub` минаваше и `--lint`, и изпълнението, а Excel отказва да компилира
+    /// с *`Only comments may appear after End Sub`* (измерено, 2026-12-24).
+    /// Виж lint L1.
+    pub decl_lines: Vec<usize>,
+    /// Редовете на всяка процедура (`Sub`/`Function`/`Property …`), 1-based —
+    /// по една стойност на процедура, **в реда на `module.procedures`** (без
+    /// вътрешния `MODULE_FIELD_MARKER`; за него стойността е `0`).
+    ///
+    /// **Защо е нужно:** Реалното правило на Excel е за **ред на блоковете**:
+    /// след `End Sub` може да има само коментари, значи **втора процедура
+    /// също е грешка** (`Sub A … End Sub` + `Sub B … End Sub` на module level;
+    /// измерено 2026-12-24). Без ред не може да се разбере, че `Sub B` е след
+    /// `End Sub` на `A` — парсерът ги приема и двоицата е валиден модул за
+    /// него (`known_subs` дори зависи от това). Виж lint L1.
+    pub proc_lines: Vec<usize>,
     /// Видимост на `Enum` декларациите (за L8: `Public Enum` в `.bas` →
     /// реален Excel **виси** при COM `Application.Run` — по-лошо от грешка).
     pub enum_visibility: Vec<(String, bool)>,

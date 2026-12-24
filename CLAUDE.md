@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-**Current version: 1.0.4.**
+**Current version: 1.0.5.**
 
 See **[AGENTS.md](AGENTS.md)** — it covers this repository, the build and
 test commands, the agent entry points, and the rules that matter most.
@@ -32,7 +32,7 @@ Rules models get wrong most often (all verified against real Excel):
 
 ```bash
 cargo build --release
-cargo test -- --test-threads=1     # 610 tests
+cargo test -- --test-threads=1     # 632 tests
 cargo fmt --check
 cargo clippy --all-targets
 ```

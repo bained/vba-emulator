@@ -274,6 +274,12 @@ impl Parser {
             if self.is_kw(Keyword::Dim) {
                 self.bump();
                 let decls = self.parse_module_decls()?;
+                // L1: редът на всяка декларация — за да хванем „декларация
+                // след процедура" (Excel: `Only comments may appear after
+                // End Sub`).
+                for _ in 0..decls.len() {
+                    module.decl_lines.push(cur_line);
+                }
                 module.decls.extend(decls);
                 continue;
             }
@@ -286,13 +292,28 @@ impl Parser {
             //
             // Без това парсерът чакаше `Sub/Function/Property` след `Public`
             // и гърмеше с „очаквахме Sub/Function/Property, получихме Const".
-            if (self.is_kw(Keyword::Public) || self.is_kw(Keyword::Private))
+            //
+            // ⚠️ Ако след `Public`/`Private` идва `Sub`/`Function`/`Property`,
+            // това НЕ е модулна променлива, а процедура — дори когато е СЛЕД
+            // `End Sub`. Преди `parse_procedure` я поглъщаше като „module-level
+            // поле" (`MODULE_FIELD_MARKER`) и декларацията изчезваше: линтерът
+            // не можеше да я види (L1) и процедурата не се изпълняваше.
+            // Разборът на параметрите гърми тогава с объркващо съобщение.
+            let next_is_proc = matches!(
+                self.peek2(),
+                Token::Keyword(Keyword::Sub | Keyword::Function | Keyword::Property)
+            );
+            if !next_is_proc
+                && (self.is_kw(Keyword::Public) || self.is_kw(Keyword::Private))
                 && matches!(self.peek2(), Token::Keyword(Keyword::Const))
             {
                 self.bump(); // Public/Private
                 self.bump(); // Const
                 let stmt = self.parse_const_decls()?;
                 if let Stmt::Dim { decls } = stmt {
+                    for _ in 0..decls.len() {
+                        module.decl_lines.push(cur_line);
+                    }
                     module.decls.extend(decls);
                 }
                 continue;
@@ -303,24 +324,57 @@ impl Parser {
                 self.bump();
                 let stmt = self.parse_const_decls()?;
                 if let Stmt::Dim { decls } = stmt {
+                    for _ in 0..decls.len() {
+                        module.decl_lines.push(cur_line);
+                    }
                     module.decls.extend(decls);
                 }
                 continue;
             }
 
             // Първа процедура → запомняме реда (lint L1).
-            if module.first_proc_line.is_none() {
+            //
+            // ВАЖНО: `had_proc` се снема ПРЕДИ присвояването. `parse_procedure`
+            // може да върне `MODULE_FIELD_MARKER` (module-level `Private`/
+            // `Public` променлива), което НЕ е процедура — иначе
+            // `Private m_rates` на ред 32 в модул без процедури ставаше
+            // „първа процедура" и всяка следваща декларация изглеждаше
+            // „след процедура" (фалшив L1, хванато на практика).
+            let had_proc = module.first_proc_line.is_some();
+            if !had_proc {
                 module.first_proc_line = Some(cur_line);
             }
             let def = self.parse_procedure()?;
             if def.name == MODULE_FIELD_MARKER {
+                // Маркерът не е процедура → `0`, за да остане `proc_lines`
+                // подравнен с `procedures`.
+                module.proc_lines.push(0);
                 // Module-level декларация → `module.decls`, не е процедура.
+                // Редът се записва само ако вече има ИСТИНСКА процедура преди
+                // нея — точно това, което Excel отказва (`Only comments may
+                // appear after End Sub`).
+                if had_proc {
+                    for stmt in &def.body {
+                        if let Stmt::Dim { decls } = stmt {
+                            for _ in 0..decls.len() {
+                                module.decl_lines.push(cur_line);
+                            }
+                        }
+                    }
+                } else {
+                    // Не беше процедура → освобождаваме `first_proc_line`.
+                    module.first_proc_line = None;
+                }
                 for stmt in def.body {
                     if let Stmt::Dim { decls } = stmt {
                         module.decls.extend(decls);
                     }
                 }
             } else {
+                module.proc_lines.push(cur_line);
+                // Редът на декларацията — за lint L13 (`If Two(1) Then`).
+                let mut def = def;
+                def.line = cur_line;
                 module.procedures.push(def);
             }
             self.skip_newlines();
@@ -576,9 +630,11 @@ impl Parser {
                 has_param_array: false,
                 param_defaults: vec![],
                 param_byref: vec![],
+                param_optional: vec![],
                 kind: ProcedureKind::Sub,
                 is_public,
                 body: vec![Stmt::Dim { decls }],
+                line: 0,
             });
         }
 
@@ -612,6 +668,10 @@ impl Parser {
         let mut param_defaults: Vec<Option<Expr>> = Vec::new();
         // `true` = ByRef за съответния параметър (виж `ProcedureDef::param_byref`).
         let mut param_byref: Vec<bool> = Vec::new();
+        // `true` = `Optional` за съответния параметър (виж
+        // `ProcedureDef::param_optional`). Без него `Two 1` при
+        // `Sub Two(a, b)` минаваше тихо — Excel дава `Argument not optional`.
+        let mut param_optional: Vec<bool> = Vec::new();
         // `ParamArray` е флаг на процедурата, а не на параметъра: VBA събира
         // всички останали аргументи в един масив и го подава на последния
         // параметър. Затова тук само запомняме, че го има.
@@ -632,6 +692,7 @@ impl Parser {
                     //
                     // `ByRef` е и подразбиращото се (без модификатор).
                     let mut byref = true;
+                    let mut is_optional = false;
                     loop {
                         if self.maybe_keyword(Keyword::ByVal) {
                             byref = false;
@@ -642,6 +703,7 @@ impl Parser {
                             continue;
                         }
                         if self.maybe_keyword(Keyword::Optional) {
+                            is_optional = true;
                             continue;
                         }
                         if self.maybe_keyword(Keyword::ParamArray) {
@@ -653,6 +715,7 @@ impl Parser {
                     let pname = self.expect_ident()?;
                     params.push(pname);
                     param_byref.push(byref);
+                    param_optional.push(is_optional);
 
                     // `ByRef arr() As Long` — масив като параметър.
                     if self.maybe_op(Op::LParen) {
@@ -729,9 +792,13 @@ impl Parser {
             has_param_array,
             param_defaults,
             param_byref,
+            param_optional,
             kind,
             is_public,
             body,
+            // Редът се слага от `parse_module` (там се знае първият ред на
+            // декларацията). `0` = неизвестен.
+            line: 0,
         })
     }
 
@@ -1001,10 +1068,24 @@ impl Parser {
     // Statements
     // -----------------------------------------------------------------
 
-    /// Аргумент на извикване: `expr`, `name:=expr`. Празна позиция
-    /// (`Foo(a, , b)`) става `Empty` — както в VBA (`Err.Raise 5, , "msg"`).
+    /// Аргумент на извикване: `expr`, `name:=expr`, или **празна позиция**.
+    ///
+    /// Празната позиция (`Foo a, , b` — реално в `Err.Raise 5, , "msg"`) става
+    /// `Expr::Empty` и **се запазва на мястото си**, а не се изхвърля. Преди
+    /// `Foo a, , b` даваше само 2 аргумента, значи `b` получаваше позицията на
+    /// втория параметър (тихо грешно) и lint L13 не можеше да различи
+    /// „пропуснат в средата" от „липсва в края".
+    ///
+    /// Затова и тук (както в `parse_expr`) се запазва `name:=`.
     fn parse_call_arg(&mut self) -> VbaResult<Expr> {
-        if self.is_op(Op::Comma) || self.is_op(Op::RParen) {
+        // `Two 1,` — запетая в края = празна последна позиция. Без
+        // `Token::Newline` тук парсерът влизаше в `parse_expr` и гърмеше с
+        // `unexpected token in expression: Newline`.
+        if self.is_op(Op::Comma)
+            || self.is_op(Op::RParen)
+            || self.is_op(Op::ColonEq)
+            || matches!(self.peek(), Token::Newline | Token::Eof)
+        {
             return Ok(Expr::Empty);
         }
         self.parse_expr()
@@ -1098,10 +1179,15 @@ impl Parser {
             // `version = FileVersion()` (modSchema.bas:31).
             Token::Keyword(kw) if is_contextual_keyword(kw) => {
                 if matches!(self.peek2(), Token::Op(Op::Eq)) {
+                    let line = self.current_line();
                     let target = self.expect_ident()?;
                     self.bump(); // =
                     let value = self.parse_expr()?;
-                    Ok(Stmt::Assign { target, value })
+                    Ok(Stmt::Assign {
+                        target,
+                        value,
+                        line,
+                    })
                 } else {
                     self.parse_ident_stmt()
                 }
@@ -1608,10 +1694,15 @@ impl Parser {
             }
         }
         if matches!(self.peek2(), Token::Op(Op::Eq)) {
+            let line = self.current_line();
             let target = self.expect_ident()?;
             self.bump();
             let value = self.parse_expr()?;
-            return Ok(Stmt::Assign { target, value });
+            return Ok(Stmt::Assign {
+                target,
+                value,
+                line,
+            });
         }
         // `arr(i) = x` / `arr(i, j) = x` — IndexAssign
         if matches!(self.peek2(), Token::Op(Op::LParen)) {
@@ -1708,7 +1799,12 @@ impl Parser {
                 if self.maybe_op(Op::Eq) {
                     if let Expr::Var(target) = obj {
                         let value = self.parse_expr()?;
-                        return Ok(Stmt::Assign { target, value });
+                        return Ok(Stmt::Assign {
+                            target,
+                            value,
+                            // Редът е на statement-а, не на целта.
+                            line: self.current_line(),
+                        });
                     }
                     if let Some(stmt) = Self::member_assign_from(obj, self.parse_expr()?) {
                         return Ok(stmt);
@@ -1717,6 +1813,8 @@ impl Parser {
             }
             self.pos = save;
 
+            // Ред на statement-а — за lint L13 (и за диагностика по-нататък).
+            let line = self.current_line();
             let obj = self.expect_ident()?;
             self.expect_op(Op::Dot)?;
             let method = self.expect_member_name()?;
@@ -1774,6 +1872,7 @@ impl Parser {
             return Ok(Stmt::CallStmt {
                 name: format!("{}.{}", obj, method),
                 args,
+                line,
             });
         }
         self.parse_call_stmt()
@@ -1809,6 +1908,7 @@ impl Parser {
             ));
         }
         // `Me.Method args` — без скоби (VBA позволява)
+        let line = self.current_line();
         if let Expr::Var(name) = &expr {
             if self.can_start_expr() && !self.is_op(Op::Comma) {
                 let mut args = Vec::new();
@@ -1821,11 +1921,13 @@ impl Parser {
                 return Ok(Stmt::CallStmt {
                     name: name.clone(),
                     args,
+                    line,
                 });
             }
             return Ok(Stmt::CallStmt {
                 name: name.clone(),
                 args: Vec::new(),
+                line,
             });
         }
         // Верига върху ВГРАДЕН обект (`[A1].Activate`, `[A1].Value = 5`) — като
@@ -1840,6 +1942,7 @@ impl Parser {
                 return Ok(Stmt::CallStmt {
                     name: format!("Me.{}", member),
                     args: Vec::new(),
+                    line,
                 });
             }
         }
@@ -1847,6 +1950,9 @@ impl Parser {
     }
 
     fn parse_call_stmt(&mut self) -> VbaResult<Stmt> {
+        // Ред на извикването — за lint L13. Снемa се ПРЕДИ името, за да е
+        // редът на statement-а, не на следващия токен след аргументите.
+        let line = self.current_line();
         let name = self.expect_ident()?;
         // `Call obj.Method(args)` — маршрутизираме през `member_call`.
         if self.maybe_op(Op::Dot) {
@@ -1877,6 +1983,7 @@ impl Parser {
             return Ok(Stmt::CallStmt {
                 name: format!("{}.{}", name, member),
                 args,
+                line,
             });
         }
         let mut args = Vec::new();
@@ -1891,7 +1998,7 @@ impl Parser {
                 }
                 self.expect_op(Op::RParen)?;
             }
-            Ok(Stmt::CallStmt { name, args })
+            Ok(Stmt::CallStmt { name, args, line })
         } else if matches!(
             self.peek(),
             Token::Newline | Token::Eof | Token::Op(Op::Colon)
@@ -1916,6 +2023,7 @@ impl Parser {
                 Ok(Stmt::CallStmt {
                     name,
                     args: Vec::new(),
+                    line,
                 })
             } else {
                 Ok(Stmt::ExprStmt {
@@ -1929,7 +2037,7 @@ impl Parser {
                     break;
                 }
             }
-            Ok(Stmt::CallStmt { name, args })
+            Ok(Stmt::CallStmt { name, args, line })
         }
     }
 
@@ -2055,6 +2163,9 @@ impl Parser {
     }
 
     fn parse_if(&mut self) -> VbaResult<Stmt> {
+        // Редът на `If` — за lint L13 (извикване-израз в условието няма
+        // собствен ред в AST-а).
+        let line = self.current_line();
         self.expect_keyword(Keyword::If)?;
         let cond = self.parse_expr()?;
         self.expect_keyword(Keyword::Then)?;
@@ -2072,6 +2183,7 @@ impl Parser {
             return Ok(Stmt::If {
                 branches,
                 else_body,
+                line,
             });
         }
         self.skip_newlines();
@@ -2103,6 +2215,7 @@ impl Parser {
         Ok(Stmt::If {
             branches,
             else_body,
+            line,
         })
     }
 
@@ -2565,13 +2678,33 @@ impl Parser {
     // Изрази — приоритети като VBA
     // -----------------------------------------------------------------
     fn parse_expr(&mut self) -> VbaResult<Expr> {
-        // `Ident := expr` — named argument (`Find(What:="*")`). Името се
-        // игнорира; важно е само изразът. Прави се тук, за да покрие ВСИЧКИ
-        // списъци с аргументи без да пипаме всеки от тях.
+        // `Ident := expr` — named argument (`Find(What:="*")`).
+        //
+        // Името се ЗАПАЗВА като `Expr::Named`. Преди се изхвърляше и това
+        // чупеше две неща:
+        //   * `Foo(b:=2)` подаваше `2` като **първи** аргумент (тихо грешно);
+        //   * `Foo(1, b:=2)` и `Foo(1)` изглеждаха еднакво за lint L13
+        //     (`Argument not optional`).
+        // Интерпретаторът оценява `Expr::Named` като вътрешния израз, значи
+        // поведението за COM методите (`Find(What:="*")`) не се променя.
         // `Type:=` — `Type` е VBA keyword, но се ползва като име на параметър.
         if self.at_named_arg() {
-            self.bump(); // име
+            let name = match self.bump() {
+                Token::Ident(s) => s,
+                Token::Keyword(kw) => keyword_as_name(kw).to_string(),
+                other => {
+                    return Err(VbaError::parse_at(
+                        self.pos,
+                        format!("expected a parameter name before `:=`, got {:?}", other),
+                    ))
+                }
+            };
             self.bump(); // :=
+            let value = self.parse_binary(0)?;
+            return Ok(Expr::Named {
+                name,
+                value: Box::new(value),
+            });
         }
         self.parse_binary(0)
     }

@@ -8,7 +8,7 @@ automatically from Rust on CI or locally.
 📖 **[Documentation](https://bained.github.io/vba-emulator/)** ·
 🎓 **[Tutorial](https://bained.github.io/vba-emulator/tutorial.html)** ·
 🤖 **[AI docs](https://bained.github.io/vba-emulator/ai/)** ·
-📦 **[Download v1.0.4](https://github.com/bained/vba-emulator/releases/latest)**
+📦 **[Download v1.0.5](https://github.com/bained/vba-emulator/releases/latest)**
 
 > 🤖 **Using an AI to write VBA?** This repo ships **[132 Markdown files
 > written for AI assistants](docs/ai/)** — one page per function, every
@@ -103,6 +103,8 @@ ERROR L4: `n = 40000` with `Dim n As Integer` — does not fit a 16-bit Integer
 | **L9** | `Print #f, "A", "B"` (comma between arguments) | `Compile error` |
 | **L10** | `Print #f` with no arguments | `Compile error` |
 | **L11** | `Len(42)` — `Len` with a numeric literal | `Compile error` |
+| **L12** | the same procedure name twice with the same kind | `Ambiguous name detected` |
+| **L13** | a call that leaves a **required** parameter without a value | `Argument not optional` |
 
 **L8 was measured in real Excel:** a `.bas` with `Public Enum` makes Excel open a
 VBE dialog and COM `Run` hangs for 45+ seconds. Worse than an error — there is no
@@ -187,7 +189,7 @@ The same page is online at
 Grab the ZIP from the [latest release](https://github.com/bained/vba-emulator/releases/latest):
 
 ```bash
-# 1. download vba-emulator-1.0.4-windows-x86_64.zip from the release page
+# 1. download vba-emulator-1.0.5-windows-x86_64.zip from the release page
 # 2. unzip it anywhere
 # 3. run it
 vba-emulator.exe --version
@@ -198,7 +200,7 @@ The ZIP contains the binary, this README, the HTML reference and every example,
 so it works offline and needs no installation. Verify the download first:
 
 ```bash
-sha256sum -c vba-emulator-1.0.4-windows-x86_64.zip.sha256
+sha256sum -c vba-emulator-1.0.5-windows-x86_64.zip.sha256
 ```
 
 Windows binaries are published for each release. Linux and macOS builds are
@@ -298,7 +300,7 @@ src/
 ├── builtins.rs     pure functions (Len, Mid, CStr, …)
 ├── objects.rs      COM object registry (Dictionary, Collection, RegExp)
 ├── files.rs        Open/Print #/Input # — sandboxed
-├── lint.rs         L1–L12 rules (each one is a real Excel error)
+├── lint.rs         L1–L13 rules (each one is a real Excel error)
 ├── error.rs        one error type for everything, with position
 ├── env.rs          scopes
 ├── date.rs         OLE date serial
@@ -387,7 +389,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md). Short version:
 
 ```bash
 cargo build --all-targets   # builds the test binaries too
-cargo test                  # 610 tests
+cargo test                  # 632 tests
 cargo fmt --check           # must be clean
 ```
 

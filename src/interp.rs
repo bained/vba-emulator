@@ -1335,7 +1335,7 @@ impl Interp {
                 }
                 Ok(ControlFlow::Normal)
             }
-            Stmt::Assign { target, value } | Stmt::Let { target, value } => {
+            Stmt::Assign { target, value, .. } | Stmt::Let { target, value } => {
                 let v = self.eval(value)?;
                 // `Dim s As Single` → закръгляме до `f32` точност, както Excel.
                 let v = self.as_declared_type(target, v);
@@ -1759,6 +1759,7 @@ impl Interp {
             Stmt::If {
                 branches,
                 else_body,
+                ..
             } => {
                 for (cond, body) in branches {
                     if self.eval(cond)?.as_bool() {
@@ -2453,6 +2454,12 @@ impl Interp {
             Expr::Empty => Ok(VbaValue::Empty),
             Expr::Null => Ok(VbaValue::Null),
             Expr::Nothing => Ok(VbaValue::Nothing),
+            // `Name:=value` — името е за линтера (L13 гледа позицията на
+            // параметъра) и за бъдеща поддръжка на named обвързване. За
+            // интерпретатора стойността е това, което е, затова тук просто се
+            // оценява вътрешният израз — поведението е като преди, когато
+            // парсерът изхвърляше `Name:=`.
+            Expr::Named { value, .. } => self.eval(value),
             Expr::Me => {
                 // `Me` е дефиниран в scope-а на метода като обект-референция.
                 self.env

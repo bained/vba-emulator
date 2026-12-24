@@ -11,6 +11,77 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.5] — 2026-12-24
+
+**One new lint rule (L13), a wider L1, and three silent argument bugs
+fixed.** Measured against **real Excel 16.0** (2026-12-24), not inferred.
+
+> ⚠️ **`--lint` reports more.** A module that passed `--lint` with exit `0`
+> before can now exit `1`. This is the point — those modules do **not**
+> compile in Excel — but a CI job that runs `vba-emulator --lint file.vba`
+> will notice. Every new report is a case Excel truly refuses.
+
+### Added
+
+- **L13 — `Argument not optional`.** A call that leaves a **required**
+  parameter without a value is a compile error in Excel. The check is per
+  **position**: `Two 1, 2` against `Sub Two(a, b, c)` is an error, and so is
+  `Two , 2` (a blank position is not a value). `Optional` (with or without
+  `= default`) and `ParamArray` parameters do not count as required.
+  Every form is checked: `Two 1`, `x = Two(1)`, `If Two(1) Then`, inside
+  `With`/`For`/`Select Case`. The report carries the statement's line.
+  Member calls (`obj.Method x`), array indexing (`arr(i)` when `arr` is an
+  array), `Property Get` reads, calls to procedures of **other** modules and
+  named arguments the procedure does not declare are deliberately left
+  alone — a false positive would break `--lint` for code Excel compiles.
+- `tests/lint_missing_args.rs` — end-to-end guard: macro-shaped code must
+  stay silent and exit `0`; genuinely missing arguments must be reported on
+  the exact line.
+- Lines in the AST where a diagnostic needs them: `CallStmt.line`,
+  `Assign.line`, `If.line`, `ProcedureDef.line`.
+
+### Fixed
+
+- **`Foo(b:=2)` passed the value to the first parameter.** The named argument
+  name was dropped at parse time, so `2` became `a` instead of `b` — a wrong
+  result, silently. Named arguments now keep their name (`Expr::Named`) and
+  the value is evaluated exactly as before.
+- **`Foo a, , c` shifted the later arguments.** A blank position collapsed,
+  so `c` arrived as the second argument and the third parameter got `Empty`.
+  Blank positions are preserved now (`Foo a, , c` keeps `c` in third place).
+- `Foo 1,` (trailing comma) used to be a parse error
+  (`unexpected token in expression: Newline`); it is now a blank last
+  argument.
+- **`Public Sub Late()` after `End Sub` was swallowed** as a module-level
+  field, so the declaration disappeared and the lint could not see it. It is
+  parsed as a procedure again.
+
+### Changed — L1 reaches further
+
+`Dim` / `Const` / `Public` / `Private` **after** a procedure is now an L1
+error, like `Type` / `Enum` already were:
+
+```vb
+Sub Main()
+End Sub
+
+Public Const LATE_CONST As Long = 27   ' ❌ Excel: "Only comments may appear after End Sub"
+```
+
+Excel fails to compile such a module — and the only symptom was a **modal
+dialog** when the workbook opened, which COM cannot see (the process looks
+like it "hangs"). The emulator used to run it and `--lint` said OK.
+
+Releases before this one were driven by an accounting project
+(`Investicii/T212`); **R18** and **R19** of its emulator-bug list are now
+caught by `--lint` instead of local shell checks. That project's
+`--lint` gate therefore starts failing on code it used to accept — by
+design, because Excel rejects that code.
+
+**Tests: 609 → 632** (all green), `cargo fmt --check` clean.
+
+---
+
 ## [1.0.4] — 2026-12-23
 
 **One real bug**, found while triaging a list of "traps" from the

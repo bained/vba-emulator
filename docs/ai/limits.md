@@ -1,7 +1,7 @@
 # Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.4`.
+> Every claim below is verified against `vba-emulator 1.0.5`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.
@@ -153,12 +153,12 @@ manual character loop.
 overflow like Excel, `Sqr`/`Log` raise `Err 5`, `Exp` raises `Err 6`,
 `CBool` parses strings, `&O17` literals parse.
 
-## 5b. No longer limits — fixed in v1.0.4
+## 5b. No longer limits — fixed in v1.0.4 / v1.0.5
 
 These were **silent** wrong answers before v1.0.4 (a report printed `0`
 with no error). They now match Excel, so **do use them**:
 
-| Feature | Before v1.0.4 | Now |
+| Feature | Before | Now |
 |---|---|---|
 | `ByRef` parameter, whole variable (`b = n`, `s = tmp`) | caller kept the old value — **silently** | ✅ reaches the caller |
 | `ReDim v(5)` on a `ByRef` Variant parameter | caller's array vanished (`IsArray` → `False`) | ✅ resizes the caller's array |
@@ -177,6 +177,10 @@ with no error). They now match Excel, so **do use them**:
 | module variable written via a call **through another module** | write silently dropped — a test harness reported `0 PASS` with exit 0 | ✅ works (v1.0.4) |
 | `--project <dir> <Procedure>` | `--project cannot be combined with file arguments` | ✅ runs that procedure (v1.0.4) |
 | `--project` over a folder of `.vba` files | `no .bas/.cls files found` | ✅ `.bas`, `.cls` and `.vba` (v1.0.4) |
+| `Dim`/`Const`/`Public`/`Private` **after** a procedure | `--lint` OK, the module **ran** — Excel refuses to compile it | ✅ lint **L1** (measured 2026-12-24) |
+| call with **fewer arguments** than required parameters | missing argument became `Empty`; the error surfaced elsewhere or never | ✅ lint **L13** `Argument not optional` (measured 2026-12-24) |
+| `Foo(b:=2)` — a **named** argument bound to its position | `2` was passed as the **first** argument (name dropped at parse) | ✅ it fills parameter `b` (measured 2026-12-24) |
+| `Foo a, , c` — a blank position in the middle | the blank was dropped, `c` became the 2nd argument | ✅ `c` stays 3rd, blank is `Empty` (measured 2026-12-24) |
 
 ⚠️ **What `ByRef` does NOT reach**: a `ByVal` parameter (a copy, by design)
 and an **expression** such as `AddOne n + 1` — there is no variable to

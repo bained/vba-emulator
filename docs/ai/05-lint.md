@@ -1,7 +1,7 @@
-# Linter — L1 to L12
+# Linter — L1 to L13
 
 > `--lint` reports errors a **real Excel** would raise, without running
-> anything. 12 rules. Safe on untrusted code.
+> anything. 14 rules. Safe on untrusted code.
 
 ```
 vba-emulator --lint file.vba
@@ -36,7 +36,7 @@ stderr unless the file cannot be read.
 
 | # | Severity | What it catches | Why Excel cares |
 |---|---|---|---|
-| **L1** | Error | `Type` / `Enum` declared **after** the first procedure | Excel refuses to compile a module that declares them after code |
+| **L1** | Error | `Type` / `Enum` / `Dim` / `Const` / `Public`/`Private` **declared after** the first procedure | Excel refuses to compile: *"Only comments may appear after End Sub"* |
 | **L2** | Error | Undeclared variable in a module with `Option Explicit` | Excel: *"Variable not defined"* |
 | **L3** | Error | `1 / 0` with **literal** operands | Compile-time division by zero in Excel; a variable divisor is not flagged |
 | **L4** | Error | `Dim n As Integer` initialised with a literal outside `-32768..32767` | Integer overflow — Excel raises `Err 6` |
@@ -48,6 +48,7 @@ stderr unless the file cannot be read.
 | **L10** | Error | `Print #f` with **no** arguments | **COMPILE ERROR** — use `Print #f, ""` for a blank line |
 | **L11** | Error | `Len(<numeric literal>)` | **COMPILE ERROR** — `Len` takes `String` or `Variant` |
 | **L12** | Error | The **same procedure name twice** with the **same kind** (in one file, or across the files of one project) | *"Ambiguous name detected"* — **COMPILE ERROR** |
+| **L13** | Error | Calling a procedure with **fewer arguments** than its required parameters | *"Argument not optional"* — **COMPILE ERROR** |
 
 ⚠️ **L12 does not fire for `Property Get` + `Property Let`/`Set`.** In Excel
 those are **one** property with two accessors — the standard read/write
@@ -56,6 +57,80 @@ check compares the **kind** as well as the name.
 
 **Only L7 is a warning.** Every other rule is something Excel would
 refuse or fail on, which is why `--lint` exits `1` for them.
+
+### L1 also covers `Dim` / `Const` after a procedure
+
+Measured against **Excel 16.0** in a real workbook (2026-12-24). A
+declaration may appear **only before** the first procedure:
+
+```vb
+Sub Main()
+    Debug.Print "ran"
+End Sub
+
+Public Const LATE_CONST As Long = 27   ' ❌ COMPILE ERROR
+```
+
+Excel says *"Only comments may appear after End Sub, End Function, or End
+Property"*. Before this rule the emulator **ran** such a module and
+`--lint` said OK — and the failure only appeared as a **modal dialog**
+when the workbook was opened in Excel, which COM cannot see (the process
+looks like it "hangs"). `Type`/`Enum` were already covered; `Dim`,
+`Const` and `Public`/`Private` variables now are too.
+
+### L13 — `Argument not optional`
+
+A call that leaves a **required parameter** without a value is a compile
+error in Excel, even though the syntax looks fine:
+
+```vb
+Private Sub Two(ByVal a As Long, ByVal b As Long)
+End Sub
+
+Two 1                        ' ❌ COMPILE ERROR: Argument not optional
+Two 1, 2                     ' ✅
+Two b:=2                     ' ❌ `a` is still missing
+Two , 2                      ' ❌ a blank position is not a value
+```
+
+The check is **per position**, not "fewer arguments than parameters":
+`Two 1, 2` against `Sub Two(a, b, c)` is an error (`c` has no value), and
+`Two , 2` is an error because the first position is empty.
+
+Parameters declared `Optional` (with or without `= default`) and
+`ParamArray` **do not count** as required, so these are fine:
+
+```vb
+Sub Greet(name As String, Optional greeting As String = "Hello")
+Sub Sum(ParamArray nums() as Variant)
+```
+
+**Every call is checked**, not only the statement form: `x = Two(1)`,
+`If Two(1) Then`, `For i = Two(1) To 5`, `Debug.Print Two(1)`, inside
+`With`, `Select Case` and any nested block. The report carries the line of
+the statement (an expression inside `If` reports the `If` line):
+
+```
+ERROR L13 (line 5): `Two` is called without required parameter(s) `b` - Excel says "Argument not optional" (measured 2026-12-24). In `Main`.
+```
+
+**Why it matters:** the emulator used to fill the missing argument with
+`Empty` and carry on. The error then surfaced somewhere else entirely —
+or never — which is the most expensive kind of bug to diagnose.
+
+✅ **What is deliberately NOT reported** (a false positive costs more than
+a missed bug — it breaks `--lint` for code Excel compiles):
+
+| Case | Why it is skipped |
+|---|---|
+| `obj.Method x`, `Me.Hide`, `Err.Raise` | a member, not a procedure of this module |
+| `arr(i)` where `arr` is an array (`Function arr(i)` also exists) | indexing, not a call |
+| a `Function` that lives in **another** module | `--lint` sees one file; `main` also warns on cross-file name clashes (L12) |
+| a named argument the procedure does not declare (`Find(What:="*")`) | the call is for something else (a COM method) |
+| `Property Get` read (`usrMeas(7)`) | reading a property, not a call with a missing argument |
+
+The behaviour is locked end to end in `tests/lint_missing_args.rs`: clean
+macro-shaped code must stay silent and exit `0`.
 
 ⚠️ **Several files at once.** `vba-emulator --lint a.bas b.cls` checks
 each file and prints `== <file> ==` headers with `<file>: ` prefixes on

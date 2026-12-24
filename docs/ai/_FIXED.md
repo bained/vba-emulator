@@ -142,6 +142,48 @@ regression was caught by `scripts/_fmtcheck.sh` **before** committing.
 `is_named_numeric_format` now excludes the named number formats, and
 `bug86_numeric_named_formats_are_not_dates` locks it.
 
+## v1.0.5 — R18 / R19 from the accounting project, plus the bugs behind them
+
+Reported by `Investicii/T212` (`docs/emulator-bugs/OPEN-BUGS.md`) as cases
+where the emulator said "green" but Excel refused to compile the workbook.
+Measured against **real Excel 16.0** on 2026-12-24.
+
+| ID | Case | Before 1.0.5 | Now |
+|---|---|---|---|
+| **R18** | `Public Const X = 27` **after** `End Sub` | `--lint` OK, module ran | lint **L1** with the line |
+| **R19** | call with a missing required argument | `--lint` OK, argument was `Empty` | lint **L13** with the line |
+| — | `Foo(b:=2)` named argument | `2` went to the **first** parameter | fills parameter `b` |
+| — | `Foo a, , c` blank position | `c` became the 2nd argument | `c` stays 3rd, blank is `Empty` |
+| — | `Foo 1,` trailing comma | parse error (`unexpected token: Newline`) | blank last argument |
+| — | `Public Sub Late()` after `End Sub` | swallowed as a module field (vanished) | parsed as a procedure |
+
+### How L13 avoids the false positives that would make it useless
+
+A linter that cries wolf is worse than no linter, so L13 **does not judge**
+what it cannot prove. The first implementation (checked in review, not
+shipped) would have flagged four ordinary patterns:
+
+| Pattern | Why it must not be flagged |
+|---|---|
+| `obj.Method x`, `Me.Hide`, `Err.Raise` | a member, not a procedure of this module |
+| `arr(i)` while a `Function arr(i)` also exists | indexing, not a call |
+| `Function` from **another** module | `--lint` sees one file at a time |
+| `Find(What:="*")` — named arg the procedure does not declare | the call is for a COM method |
+| `usrMeas(7)` — `Property Get` read | reading a property, not a call |
+
+Three walks were fixed while testing this, each one caught by a test rather
+than by reasoning (`r19_walker_sees_statement_and_expression_calls` now
+locks all three): statement calls were only visited through their
+arguments, `If` conditions were not visited at all, and assignment values
+inherited no line.
+
+### Not added on purpose
+
+A rule "a second procedure after `End Sub` is an error" was implemented,
+tried on this project's own fixtures, and **removed**: it fired on ordinary
+multi-`Sub` modules, and no measurement backs it for procedures (only for
+declarations). A false L1 is more expensive than a missed bug.
+
 ### Traps that were NOT bugs
 
 Measured against Excel 16.0 — do not "fix" these:
