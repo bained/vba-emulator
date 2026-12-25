@@ -1,4 +1,4 @@
-# Bugs found and fixed — v1.0.1 … v1.0.7
+﻿# Bugs found and fixed — v1.0.1 … v1.0.8
 
 Every bug below was found by **executing** code against the binary and
 comparing the result with real Excel — never inferred from reading the code.
@@ -15,7 +15,8 @@ disagreed with Excel.
 | v1.0.4 | `Format()` of a number with a date format (B17) | `Investicii/T212` |
 | v1.0.5 | lint **L13**, wider **L1**, named/blank arguments | `Investicii/T212` (R18/R19) |
 | v1.0.6 | **R22** — `Empty` as a passed argument (L13 false positive) | `Investicii/T212` |
-| v1.0.7 | **R22** completed (expressions), **R23** cross-module L13, **R25** output | `Investicii/T212` |
+| v1.0.8 | **R22** completed (expressions), **R23** cross-module L13, **R25** output | `Investicii/T212` |
+| v1.0.8 | linter **panic** on BOM / Cyrillic / `İ`; **R28** shadowing | `Investicii/T212` |
 
 ## v1.0.3 — found by a real accounting project
 
@@ -219,7 +220,7 @@ report), `r22_real_gaps_are_still_reported` (`Two , 0`, `Two 1`,
 `Two 1,`, `Two b:=0` keep their lines), `r22_explicit_empty_reaches_the_parameter`
 (the value really arrives), plus two end-to-end tests through the binary.
 
-## v1.0.7 — R22 completed, and R23: L13 across modules
+## v1.0.8 — R22 completed, and R23: L13 across modules
 
 Found by `Investicii/T212` **the same day** `1.0.6` shipped, with runnable
 repros in `docs/emulator-bugs/r23-cross-module-l13/`. Measured against
@@ -235,7 +236,7 @@ still called `parse_expr`, so `x = Two(Empty, 0)` kept reporting L13. The
 lesson is the one this project keeps relearning: a claim about coverage is
 only true where a test measures it.
 
-| Call | 1.0.5 | 1.0.6 | 1.0.7 |
+| Call | 1.0.5 | 1.0.6 | 1.0.8 |
 |---|---|---|---|
 | `Two Empty, 0` (statement) | ❌ | ✅ | ✅ |
 | `Call Two(Empty, 0)` | ❌ | ✅ | ✅ |
@@ -251,7 +252,7 @@ Public Function Victim(ByVal a As Variant, ByVal b As Long) As Long
 Public Function Caller() As Long : Caller = Victim(1) : End Function
 ```
 
-| Setup | 1.0.6 | 1.0.7 |
+| Setup | 1.0.6 | 1.0.8 |
 |---|---|---|
 | both procedures in ONE file | ✅ L13 | ✅ L13 |
 | `Victim` in another module, files listed | ❌ exit 0 | ✅ L13 + "another module" |
@@ -271,7 +272,7 @@ own measurement and by this fix covering `--project` as well.
 
 ```
 1.0.6:  modB.bas: ERROR L13 (line 4): …     <- `grep '^ERROR'` sees nothing
-1.0.7:  ERROR L13 (line 4): …  < modB.bas   <- starts with the level
+1.0.8:  ERROR L13 (line 4): …  < modB.bas   <- starts with the level
 ```
 
 Single-file output is unchanged; codes, line numbers and messages are
@@ -283,6 +284,66 @@ unchanged.
 `r23_cross_module_missing_argument_is_reported` (unit **and** end-to-end
 through the binary — the latter also locks the R25 format),
 `r23_cross_module_explicit_empty_is_not_reported`.
+
+## v1.0.8 — linter panic on non-ASCII, and shadowing (R28)
+
+Both found by `Investicii/T212` (2026-12-25) with runnable repros. Each was
+**reproduced here first**, then fixed.
+
+### BUG — `--lint` panicked instead of reporting
+
+```
+thread 'main' panicked at src/lint.rs:780:17:
+start byte index 1 is not a char boundary; it is inside '\u{feff}'
+```
+
+Two text scans (`find_len_numeric_literal` for L11, `has_literal_div_zero`
+for L3) mixed **byte** offsets with **slicing a lower-cased string**.
+`to_lowercase()` can change length (`İ` → `i` + U+0307), so `lower[i..]`
+landed mid-character.
+
+| Input (all legitimate) | 1.0.8 | 1.0.8 |
+|---|---|---|
+| file with UTF-8 BOM | 💥 panic | `ERROR BOM` + parse error |
+| `Dim дата As String` (Cyrillic identifier) | 💥 panic | clean |
+| `"İstanbul"` in a string | 💥 panic | clean |
+| BOM + both | 💥 panic | `ERROR BOM` |
+| 13-case matrix total | **4 panics** | **0** |
+
+Fixed by scanning `char_indices()` and comparing with `eq_ignore_ascii_case`
+(so `LEN`, `len`, `Len$` all still match). A BOM is now reported **before**
+the parse error, because it is the cause:
+
+```
+ERROR BOM (line 1): the file starts with a UTF-8 BOM (EF BB BF). … Save as UTF-8
+without BOM (PowerShell 5.1 `Set-Content -Encoding utf8` adds one).
+```
+
+### BUG R28 — a local variable lost to a same-named function
+
+```vb
+' modDecoy.bas
+Public Function Hdr() As String : Hdr = "WHOLE HEADER" : End Function
+' modTest.bas
+Dim hdr As Variant
+hdr = Array("Alpha", "Beta", "Gamma")
+Debug.Print hdr(0)      ' 1.0.8: "WHOLE HEADER"  ❌  1.0.8: "Alpha" ✅
+```
+
+`Expr::Call` tried **procedures before local variables**, so a function of the
+same name in *any* module won over the caller's own array — silently, with a
+plausible value. T212 saw a 27-column header collapse to `ColCount=1`.
+
+Fix: a name that **exists in scope** resolves as a value first (array →
+element, `Collection`/`Dictionary` → `.Item`); procedure lookup runs after.
+`Foo(1)` stays a call when no variable `Foo` exists.
+
+### Not a bug
+
+**L1 false positive in `modUi.bas`** (their report) does **not** reproduce on
+1.0.8 or 1.0.8 — `--lint` → exit 0. Their file note agrees ("НЕ СЕ
+ПОЯВЯВА"). Nothing changed for it; the two local guards
+(`check-decl-order.sh`, `check-args.sh`) still cover the real cases.
 
 ### Traps that were NOT bugs
 

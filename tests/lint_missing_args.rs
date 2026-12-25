@@ -314,6 +314,69 @@ fn r23_cross_module_missing_argument_is_reported() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// **R28 (T212, 2026-12-25):** a **local** variable must shadow a procedure of
+/// the same name from another module. Before this, `hdr(0)` returned the result
+/// of `Hdr()` instead of the array element — a silent, wrong answer
+/// (`ColCount=1` instead of 27 in their merge).
+#[test]
+fn r28_local_variable_shadows_a_foreign_function() {
+    const DECOY: &str = "Attribute VB_Name = \"modDecoy\"\nOption Explicit\n\
+        Public Function Hdr() As String\n    Hdr = \"WHOLE HEADER\"\nEnd Function\n";
+    const TESTER: &str = "Attribute VB_Name = \"modTest\"\nOption Explicit\n\
+        Public Sub Try1()\n    Dim hdr As Variant\n\
+        hdr = Array(\"Alpha\", \"Beta\", \"Gamma\")\n\
+        Debug.Print \"UB=\" & CStr(UBound(hdr)) & \" [0]=\" & CStr(hdr(0))\nEnd Sub\n";
+
+    let dir = std::env::temp_dir().join(format!("vba_r28_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::create_dir_all(&dir);
+    let decoy = dir.join("modDecoy.bas");
+    let tester = dir.join("modTest.bas");
+    fs::write(&decoy, DECOY).unwrap();
+    fs::write(&tester, TESTER).unwrap();
+
+    let Some(bin) = binary() else {
+        eprintln!("skipping: build the CLI first (cargo build --all-targets)");
+        return;
+    };
+    let run = |args: &[&std::path::Path]| {
+        let out = Command::new(&bin)
+            .args(args)
+            .arg(&tester)
+            .arg("Try1")
+            .output()
+            .expect("run the CLI");
+        (
+            String::from_utf8_lossy(&out.stdout).to_string(),
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        )
+    };
+
+    // Само modTest → Alpha (контрола).
+    let (alone, _) = run(&[]);
+    assert!(
+        alone.contains("[0]=Alpha"),
+        "control run must read the array:\n{}",
+        alone
+    );
+
+    // + modDecoy → пак Alpha. Преди беше `[0]=WHOLE HEADER`.
+    let (with_decoy, err) = run(&[&decoy]);
+    assert!(
+        with_decoy.contains("[0]=Alpha"),
+        "the local variable must shadow `Hdr()`; got:\n{}{}",
+        with_decoy,
+        err
+    );
+    assert!(
+        !with_decoy.contains("WHOLE HEADER"),
+        "the foreign function must not win:\n{}",
+        with_decoy
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn named_argument_at_its_position_is_not_a_missing_one() {
     // `Total 1, c:=3` fills positions 0 and 2; `b` is missing → L13 on line 3.

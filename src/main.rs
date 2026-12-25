@@ -554,7 +554,22 @@ fn lint_one(
     // L3/L9/L10 make the parser fail, so they must be caught BEFORE it, to
     // report the precise rule instead of a generic parse error.
     let mut issues = vba_emulator::lint::lint_source(src);
-
+    // **UTF-8 BOM** (T212, 2026-12-25): `Set-Content -Encoding utf8` в
+    // PowerShell 5.1 го добавя. Excel го приема, но нашият лексер вижда
+    // `\u{feff}` като част от първото име — затова се отчита ЯВНО, вместо да
+    // се обърка парсерът (или, преди 1.0.8, линтерът да паникне).
+    if src.starts_with('\u{feff}') {
+        issues.push(vba_emulator::lint::Issue {
+            code: "BOM",
+            severity: vba_emulator::lint::Severity::Error,
+            line: 1,
+            message: "the file starts with a UTF-8 BOM (EF BB BF). VBA modules must not: \
+                      Excel and this emulator would read the BOM as part of the first name. \
+                      Save as UTF-8 **without** BOM (PowerShell 5.1 `Set-Content -Encoding utf8` \
+                      adds one - use -Encoding utf8NoBOM or the editor)."
+                .to_string(),
+        });
+    }
     // ── 2. Parse ──────────────────────────────────────────────────────
     let module = match vba_emulator::parser::parse(src) {
         Ok(m) => m,
@@ -565,7 +580,15 @@ fn lint_one(
                 line: 0,
                 message: format!("{}", e),
             });
-            issues.sort_by(|a, b| a.line.cmp(&b.line).then(a.code.cmp(&b.code)));
+            // ⚠️ BOM е ПРИЧИНАТА за parse грешката (`[Lexer 1:1] unknown
+            // character: '\u{feff}'`), затова върви ПЪРВА: иначе човекът вижда
+            // „непознат символ“ и не знае, че проблемът е в записа на файла.
+            issues.sort_by(|a, b| {
+                (a.code != "BOM")
+                    .cmp(&(b.code != "BOM"))
+                    .then(a.line.cmp(&b.line))
+                    .then(a.code.cmp(b.code))
+            });
             return (issues, None);
         }
     };

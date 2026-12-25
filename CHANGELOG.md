@@ -11,6 +11,80 @@ from reading the code. The test that locks each fix lives in
 
 ---
 
+## [1.0.8] — 2026-12-25
+
+**Two real bugs found by the accounting project (`Investicii/T212`): the
+linter could *panic* on non-ASCII input, and a local variable lost to a
+same-named function from another module.** Both reproduced here before
+fixing, against **real Excel 16.0** semantics.
+
+### Fixed — `--lint` panicked on UTF-8 BOM, Cyrillic identifiers and `İ`
+
+```
+thread 'main' panicked at src/lint.rs:780:17:
+start byte index 1 is not a char boundary; it is inside '\u{feff}'
+```
+
+`find_len_numeric_literal` and `has_literal_div_zero` mixed **byte** indices
+(from `code.as_bytes()`) with **string slicing** into `to_lowercase()`. Lower
+casing does not preserve length — `İ` (2 bytes) becomes `i` + a combining dot
+(3 bytes) — so the index could land inside a UTF-8 character and the slice
+panicked.
+
+Measured over 13 inputs: **4 panics before, 0 after**. The real triggers were
+ordinary: a file saved with a BOM (`Set-Content -Encoding utf8` in PowerShell
+5.1), a **Cyrillic identifier** (`Dim дата As String`) and any string with
+`İ`. Both scans now work on `char_indices()`, and `eq_ignore_ascii_case` keeps
+`Len`/`Mod` detection exact.
+
+**A BOM is now a clear diagnostic, not a crash or a cryptic lexer error:**
+
+```
+ERROR BOM (line 1): the file starts with a UTF-8 BOM (EF BB BF). VBA modules must
+not … Save as UTF-8 **without** BOM (PowerShell 5.1 `Set-Content -Encoding utf8`
+adds one - use -Encoding utf8NoBOM or the editor).
+```
+
+It is printed **before** the parse error, because it *is* the cause.
+
+### Fixed — a local variable must shadow a function from another module
+
+```vb
+' modDecoy.bas
+Public Function Hdr() As String : Hdr = "WHOLE HEADER" : End Function
+' modTest.bas
+Dim hdr As Variant
+hdr = Array("Alpha", "Beta", "Gamma")
+Debug.Print hdr(0)      ' 1.0.7: "WHOLE HEADER"  ❌   now: "Alpha" ✅
+```
+
+In `Expr::Call`, the procedure lookup ran **before** the local-array lookup,
+so a function of the same name in *any* module won over the caller's own
+variable — silently, with a plausible value. In T212 this turned a 27-column
+header into `ColCount = 1` (`Tests_Tax.bas` defines `Private Function Hdr()`,
+`modCsvMerge.bas` has `Dim hdr As Variant`).
+
+Now a name that exists **in scope** is resolved as a value (array → element,
+object → `.Item`) *before* any procedure lookup. `Foo(1)` is still a call when
+there is no variable `Foo`.
+
+### Not a bug
+
+- **L1 false positive in `modUi.bas`** (T212) does **not** reproduce on 1.0.7
+  or 1.0.8: `--lint vba/src/modUi.bas` → exit 0. Their own note says the same
+  ("НЕ СЕ ПОЯВЯВА"). No code change was made for it.
+
+### Tests
+
+**640 → 643:** `bug_bom_file_does_not_panic_the_linter`,
+`bug_non_ascii_input_does_not_panic_the_linter` (Cyrillic identifier, `İ`,
+Cyrillic comment, BOM+non-ASCII),
+`bug_l11_and_l3_still_fire_on_ascii` (the rewrite must not lose L3/L11), and
+`r28_local_variable_shadows_a_foreign_function` end-to-end through the binary
+(with and without the decoy module).
+
+---
+
 ## [1.0.7] — 2026-12-24
 
 **`1.0.6` fixed only half of R22, and L13 could not see other modules at all.**

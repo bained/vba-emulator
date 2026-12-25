@@ -177,66 +177,80 @@ fn lint_len_numeric_literal(src: &str, out: &mut Vec<Issue>) {
 ///
 /// Пропуска `Len("...")` (низ) и `Len(идентификатор)` (Variant/String) —
 /// измерено, те са валидни.
+///
+/// **⚠️ Тук е имало ПАНИКА (T212, 2026-12-25).** Функцията мешаваше **байтове**
+/// от `code.as_bytes()` с **индекси в `lower`**. `to_lowercase()` не запазва
+/// дължината: `'İ'` (UTF-8, 2 байта) става `"i\u{307}"` (3 байта), а
+/// `byte 1` в средата на UTF-8 символ не е граница на символ →
+/// `lower[i..]` паниква. Сработи на реален вход: **UTF-8 BOM** (EF BB BF),
+/// **кирилска идентификация/идентификатор** и всеки низ с `İ`.
+///
+/// Сега се работи на **`char_indices()`** — индексът винаги е граница на
+/// символ, а тестът сравнява с `eq_ignore_ascii_case`, за да не зависи от
+/// дължината на долния регистър.
 fn find_len_numeric_literal(code: &str) -> Option<usize> {
-    let lower = code.to_lowercase();
-    let bytes = code.as_bytes();
+    let chars: Vec<(usize, char)> = code.char_indices().collect();
     // Маска: `true` = вътре в низ (не анализираме).
     // ВАЖНО: без това `"Len(42)"` в низ дава фалшив L11.
-    let mut in_str = vec![false; bytes.len()];
+    let mut in_str = vec![false; chars.len()];
     {
         let mut s = false;
-        for (i, &b) in bytes.iter().enumerate() {
-            if b == b'"' {
+        for (k, (_, c)) in chars.iter().enumerate() {
+            if *c == '"' {
                 s = !s;
-                in_str[i] = true; // самата кавичка също е „в низ"
+                in_str[k] = true; // самата кавичка също е „в низ"
             } else if s {
-                in_str[i] = true;
+                in_str[k] = true;
             }
         }
     }
-    let mut i = 0;
-    while let Some(found) = lower[i..].find("len") {
-        let start = i + found;
-        let after_pos = start + 3;
-        if after_pos > bytes.len() || in_str[start] {
-            i = after_pos.min(bytes.len());
+    let at = |k: usize| -> Option<char> { chars.get(k).map(|(_, c)| *c) };
+    // `Len` започва на позиция k, ако следващите 3 знака са l/e/n (без
+    // значение от регистъра) и преди тях няма част от идентификатор.
+    for k in 0..chars.len() {
+        if in_str[k] {
             continue;
         }
-        // Граница: `Len` трябва да е цяла дума.
-        let before_ok = start == 0 || !is_ident_char(bytes[start - 1]);
-        if !before_ok {
-            i = after_pos;
+        let Some(c0) = at(k) else { continue };
+        if !c0.eq_ignore_ascii_case(&'l') {
             continue;
         }
-        // Пропускаме `$` (типов суфикс на Len$) и разстояния.
-        let mut p = after_pos;
-        if bytes.get(p) == Some(&b'$') {
+        let (Some(c1), Some(c2)) = (at(k + 1), at(k + 2)) else {
+            continue;
+        };
+        if !c1.eq_ignore_ascii_case(&'e') || !c2.eq_ignore_ascii_case(&'n') {
+            continue;
+        }
+        // Граница: `Len` трябва да е цяла дума (предишният знак не е част от име).
+        if k > 0 {
+            let prev = chars[k - 1].1;
+            if prev.is_alphanumeric() || prev == '_' {
+                continue;
+            }
+        }
+        let mut p = k + 3;
+        // Типов суфикс `Len$` и разстояния.
+        if at(p) == Some('$') {
             p += 1;
         }
-        while bytes.get(p).is_some_and(|b| *b == b' ' || *b == b'\t') {
+        while at(p).is_some_and(|c| c == ' ' || c == '\t') {
             p += 1;
         }
-        if bytes.get(p) != Some(&b'(') {
-            i = after_pos;
+        if at(p) != Some('(') {
             continue;
         }
         p += 1;
-        while bytes.get(p).is_some_and(|b| *b == b' ' || *b == b'\t') {
+        while at(p).is_some_and(|c| c == ' ' || c == '\t') {
             p += 1;
         }
         // След `(` трябва да има ЦИФРА (за да е литерал).
-        if bytes.get(p).is_some_and(|b| b.is_ascii_digit())
-            || (bytes.get(p) == Some(&b'-') && bytes.get(p + 1).is_some_and(|b| b.is_ascii_digit()))
-        {
-            return Some(start);
+        let digit = at(p).is_some_and(|c| c.is_ascii_digit())
+            || (at(p) == Some('-') && at(p + 1).is_some_and(|c| c.is_ascii_digit()));
+        if digit {
+            return Some(chars[k].0);
         }
-        i = after_pos;
     }
     None
-}
-
-fn is_ident_char(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
 }
 
 /// Има ли грешки (`Severity::Error`)? Удобно за CLI/CI gate.
@@ -738,14 +752,19 @@ fn lint_literal_division_by_zero(src: &str, out: &mut Vec<Issue>) {
 }
 
 /// `... / 0`, `... \ 0` или `... Mod 0`, където 0 е ЛИТЕРАЛ.
+///
+/// ⚠️ **Същият клас паника като `find_len_numeric_literal`** (T212,
+/// 2026-12-25): тук `bytes` са от `lower` (дължината ѝ може да е различна от
+/// тази на входа), но `lower[i..]` се реже по **байтов** индекс. Сменено на
+/// работа по знаци (`char_indices`), за да няма разлика между двете дължини.
 fn has_literal_div_zero(code: &str) -> bool {
-    let lower = code.to_lowercase();
-    let bytes = lower.as_bytes();
+    let chars: Vec<char> = code.chars().collect();
+    let at = |k: usize| -> Option<char> { chars.get(k).copied() };
     let mut in_str = false;
     let mut i = 0usize;
-    while i < bytes.len() {
-        let c = bytes[i];
-        if c == b'"' {
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
             in_str = !in_str;
             i += 1;
             continue;
@@ -754,35 +773,45 @@ fn has_literal_div_zero(code: &str) -> bool {
             i += 1;
             continue;
         }
-        if c == b'/' || c == b'\\' {
+        if c == '/' || c == '\\' {
             let mut j = i + 1;
-            while j < bytes.len() && bytes[j] == b' ' {
+            while at(j) == Some(' ') {
                 j += 1;
             }
-            if j < bytes.len() && bytes[j] == b'0' {
-                let after = bytes.get(j + 1).copied();
-                let exact_zero = !matches!(after, Some(a) if a.is_ascii_alphanumeric() || a == b'.' || a == b'_');
+            if at(j) == Some('0') {
+                let exact_zero =
+                    !matches!(at(j + 1), Some(a) if a.is_alphanumeric() || a == '.' || a == '_');
                 if exact_zero {
                     let mut k = i;
-                    while k > 0 && bytes[k - 1] == b' ' {
+                    while k > 0 && chars[k - 1] == ' ' {
                         k -= 1;
                     }
                     let has_lhs = k > 0
-                        && (bytes[k - 1].is_ascii_alphanumeric()
-                            || bytes[k - 1] == b')'
-                            || bytes[k - 1] == b'"');
+                        && (chars[k - 1].is_alphanumeric()
+                            || chars[k - 1] == ')'
+                            || chars[k - 1] == '"');
                     if has_lhs {
                         return true;
                     }
                 }
             }
         }
-        if lower[i..].starts_with("mod ") {
-            let rest = lower[i + 4..].trim_start();
-            let exact = rest.starts_with('0')
-                && !matches!(rest.as_bytes().get(1), Some(a) if a.is_ascii_alphanumeric() || *a == b'.');
-            if exact {
-                return true;
+        // `Mod 0` — само когато `Mod` е цяла дума и след него има литерал `0`.
+        if c.eq_ignore_ascii_case(&'m')
+            && at(i + 1).is_some_and(|x| x.eq_ignore_ascii_case(&'o'))
+            && at(i + 2).is_some_and(|x| x.eq_ignore_ascii_case(&'d'))
+            && (i == 0 || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_'))
+            && matches!(at(i + 3), Some(' ') | Some('\t'))
+        {
+            let mut k = i + 3;
+            while matches!(at(k), Some(' ') | Some('\t')) {
+                k += 1;
+            }
+            if at(k) == Some('0') {
+                let exact = !matches!(at(k + 1), Some(a) if a.is_alphanumeric() || a == '.');
+                if exact {
+                    return true;
+                }
             }
         }
         i += 1;
@@ -2005,6 +2034,58 @@ End Function
         .expect("parse modB");
         let out = lint_in_project(&b, "", &a.procedures);
         assert!(!codes(&out).contains(&"L13"), "{:?}", out);
+    }
+
+    // --- Panic hардъри: вход, на който линтерът падаше (T212, 2026-12-25) ----
+
+    /// **Паника 1/2: UTF-8 BOM.** `Set-Content -Encoding utf8` в PowerShell 5.1
+    /// го добавя. `find_len_numeric_literal` смесваше байтове от `code` с
+    /// индекси в `to_lowercase()` → `lower[i..]` не е граница на символ →
+    /// `panicked at lint.rs`. Тестът вика `--lint` и изисква да НЕ падне.
+    #[test]
+    fn bug_bom_file_does_not_panic_the_linter() {
+        let src = "\u{feff}Option Explicit\nSub A()\nEnd Sub\n";
+        // Не бива да паникне; резултатът (грешка) е отделен въпрос.
+        let out = lint_source(src);
+        assert!(
+            out.iter().all(|i| i.code != "BOM"),
+            "lint_source не вижда BOM"
+        );
+    }
+
+    /// **Паника 2/2: кирилски идентификатор и `İ`.** `İ` се сваля до 2 знака
+    /// (`i` + combining dot), значи дължината на `to_lowercase()` е различна
+    /// от тази на входа — старият код падаше на всеки такъв ред.
+    #[test]
+    fn bug_non_ascii_input_does_not_panic_the_linter() {
+        for src in [
+            "Option Explicit\nSub A()\n    Dim дата As String\nEnd Sub\n",
+            "Option Explicit\nSub A()\n    Debug.Print \"İstanbul\"\nEnd Sub\n",
+            "Option Explicit\nSub A()\n    Debug.Print \"тест\" ' коментар\nEnd Sub\n",
+            "\u{feff}Option Explicit\nSub A()\n    Debug.Print \"İstanbul тест\"\nEnd Sub\n",
+        ] {
+            let _ = lint_source(src); // паника = провален тест
+            let _ = crate::parser::parse(src).map(|m| lint(&m, src));
+        }
+    }
+
+    /// `Len()`/`Mod 0` разпознаването работи и след смяната на байтове → знаци.
+    #[test]
+    fn bug_l11_and_l3_still_fire_on_ascii() {
+        let l11 = lint_source("Sub A()\n    Debug.Print Len(42)\nEnd Sub\n");
+        assert!(codes(&l11).contains(&"L11"), "{:?}", l11);
+        let l11_cyr = lint_source(
+            "Sub A()\n    Debug.Print \"кирилица\"\n    Debug.Print Len(42)\nEnd Sub\n",
+        );
+        assert!(codes(&l11_cyr).contains(&"L11"), "{:?}", l11_cyr);
+
+        let l3 = lint_source("Sub A()\n    Debug.Print 1 Mod 0\nEnd Sub\n");
+        assert!(codes(&l3).contains(&"L3"), "{:?}", l3);
+        let l3b = lint_source("Sub A()\n    Debug.Print 1 / 0\nEnd Sub\n");
+        assert!(codes(&l3b).contains(&"L3"), "{:?}", l3b);
+        // Без литерал 0 не бива да гърми.
+        let ok = lint_source("Sub A()\n    Dim d As Double\n    Debug.Print 1 / d\n    Debug.Print 5 Mod 2\nEnd Sub\n");
+        assert!(!codes(&ok).contains(&"L3"), "{:?}", ok);
     }
 
     #[test]

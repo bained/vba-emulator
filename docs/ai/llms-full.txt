@@ -12,11 +12,11 @@ Source: https://github.com/bained/vba-emulator
 
 
 <!-- ===== docs/ai/llms.txt ===== -->
-# vba-emulator 1.0.7
+﻿# vba-emulator 1.0.8
 
 > A VBA interpreter that runs outside Excel. Parses and executes real VBA
 > source (.bas / .cls extracted from .xlsm) so you can test Excel macros
-> without opening Excel. 640 tests, 103 built-in functions, 127 constants,
+> without opening Excel. 643 tests, 103 built-in functions, 127 constants,
 > 12 lint rules. MIT licensed.
 
 This file is the entry point for AI assistants. It is a map, not the
@@ -483,7 +483,7 @@ See [03-sandbox.md](03-sandbox.md).
 
 
 <!-- ===== docs/ai/02-cli.md ===== -->
-# CLI reference
+﻿# CLI reference
 
 ```
 vba-emulator [options] <file.bas|file.cls>... [procedure [args...]]
@@ -498,7 +498,7 @@ next begins). After the files, the next word is the procedure to run
 (default `Main`), and everything after it is passed to that procedure as
 `String` arguments.
 
-Verified behaviour of `vba-emulator 1.0.7`.
+Verified behaviour of `vba-emulator 1.0.8`.
 
 ## Options
 
@@ -513,7 +513,7 @@ Verified behaviour of `vba-emulator 1.0.7`.
 | `--project <dir>` | Load every `.bas`/`.cls` in `<dir>` as one project. |
 | `--project=<dir>` | Same, as one token. |
 | `--allow-shell` | Let `Shell`/`ShellWait` actually start processes. |
-| `--version`, `-V` | Print `vba-emulator 1.0.7` and exit 0. |
+| `--version`, `-V` | Print `vba-emulator 1.0.8` and exit 0. |
 | `--help`, `-h` | Print usage and exit 0. |
 
 `--sandbox` and `--allow-shell` are **independent**. File access does not
@@ -1514,10 +1514,10 @@ QuickSort ks, LBound(ks), UBound(ks)
 
 
 <!-- ===== docs/ai/limits.md ===== -->
-# Limits — what does NOT work
+﻿# Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.7`.
+> Every claim below is verified against `vba-emulator 1.0.8`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.

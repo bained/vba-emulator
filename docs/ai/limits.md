@@ -1,7 +1,7 @@
-# Limits — what does NOT work
+﻿# Limits — what does NOT work
 
 > Read this before writing code for a user. The emulator is not Excel.
-> Every claim below is verified against `vba-emulator 1.0.7`.
+> Every claim below is verified against `vba-emulator 1.0.8`.
 >
 > §5b lists what used to be broken and now **works** — read that too,
 > otherwise you will avoid features that are fine.

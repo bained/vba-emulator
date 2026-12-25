@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 Guidance for AI coding assistants (Claude, ChatGPT, Copilot, Cline,
 Cursor, Codex, Gemini …) working in this repository.
@@ -15,7 +15,7 @@ If you are an AI assistant reading this because a user asked you to
 `.bas` / `.cls` modules **without Excel**, so macro logic can be tested
 in CI.
 
-> **Current version: 1.0.7.** If a page says an older version, it is
+> **Current version: 1.0.8.** If a page says an older version, it is
 > stale — `scripts/check-release-consistency.sh` lists every file that
 > carries the version.
 
@@ -100,7 +100,7 @@ Full list: the `CRITICAL RULES` block at the top of
 
 ```bash
 cargo build --release
-cargo test -- --test-threads=1     # 640 tests
+cargo test -- --test-threads=1     # 643 tests
 cargo fmt --check
 cargo clippy --all-targets
 ```

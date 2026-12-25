@@ -2697,6 +2697,73 @@ impl Interp {
                 if self.procedures.contains(&getter) {
                     return self.call_with_ast(&getter, args);
                 }
+                // ------------------------------------------------------------------
+                // **Локална променлива ЗАСЕНЧВА едноименна процедура** (R28).
+                // ------------------------------------------------------------------
+                //
+                // Измерено от T212 (2026-12-25): `Dim hdr As Variant` в модул A и
+                // `Public Function Hdr()` в модул B → `hdr(0)` връщаше резултата
+                // на `Hdr()`, не елемента на масива (тих, ГРЕШЕН резултат:
+                // `ColCount=1` вместо 27).
+                //
+                // В VBA локалната променлива е по-близко име от процедура в друг
+                // модул, значи печели. Затова масивът/обектът се проверява ПРЕДИ
+                // `self.procedures` — но само когато в обхвата има променлива с
+                // това име; иначе `Foo(1)` остава извикване на `Foo`.
+                if self.env.value(name).is_some() {
+                    // (a) Масив → индексиране.
+                    if let Some(VbaValue::Array(arr)) = self.env.value(name) {
+                        let data = arr.borrow();
+                        let got = if vals.len() == 1 {
+                            let idx = vals[0].as_int().unwrap_or(0);
+                            data.get(idx).cloned()
+                        } else if vals.len() == 2 {
+                            let i = vals[0].as_int().unwrap_or(0);
+                            let j = vals[1].as_int().unwrap_or(0);
+                            data.get2(i, j).cloned()
+                        } else {
+                            return Err(VbaError::runtime(format!(
+                                "{}(...): expected 1 or 2 indices, got {}",
+                                name,
+                                vals.len()
+                            )));
+                        };
+                        match got {
+                            Some(v) => return Ok(v),
+                            None => {
+                                let dims: Vec<String> = (0..data.ndims as usize)
+                                    .map(|k| {
+                                        let (l, u) = data.dims[k];
+                                        format!("{}..{}", l, u)
+                                    })
+                                    .collect();
+                                let idxs: Vec<String> =
+                                    vals.iter().map(|v| v.as_string()).collect();
+                                return Err(VbaError::runtime(format!(
+                                    "{}({}): index out of bounds ({})",
+                                    name,
+                                    idxs.join(", "),
+                                    dims.join(", ")
+                                )));
+                            }
+                        }
+                    }
+                    // (b) Обект (Collection / Dictionary) → `obj(i)` е `obj.Item(i)`.
+                    // VBA позволява `coll(1)` като shorthand за `coll.Item(1)`.
+                    if let Some(VbaValue::Object(id)) = self.env.value(name) {
+                        let t = self
+                            .objects
+                            .get(id)
+                            .map(|o| o.type_name.to_lowercase())
+                            .unwrap_or_default();
+                        if t == "collection" {
+                            return self.collection_call(id, "item", &vals);
+                        }
+                        if t == "dictionary" {
+                            return self.dictionary_call(id, "item", &vals);
+                        }
+                    }
+                }
                 // 1) Потребителска процедура — през AST, за да работят `ByRef`.
                 if self.procedures.contains(name) {
                     return self.call_with_ast(name, args);
@@ -2704,59 +2771,6 @@ impl Interp {
                 // 2) Builtin
                 if builtins::is_builtin(name) {
                     return self.invoke(name, &vals);
-                }
-                // 3) Локална променлива-масив → index
-                if let Some(VbaValue::Array(arr)) = self.env.value(name) {
-                    let data = arr.borrow();
-                    let got = if vals.len() == 1 {
-                        let idx = vals[0].as_int().unwrap_or(0);
-                        data.get(idx).cloned()
-                    } else if vals.len() == 2 {
-                        let i = vals[0].as_int().unwrap_or(0);
-                        let j = vals[1].as_int().unwrap_or(0);
-                        data.get2(i, j).cloned()
-                    } else {
-                        return Err(VbaError::runtime(format!(
-                            "{}(...): expected 1 or 2 indices, got {}",
-                            name,
-                            vals.len()
-                        )));
-                    };
-                    match got {
-                        Some(v) => return Ok(v),
-                        None => {
-                            let dims: Vec<String> = (0..data.ndims as usize)
-                                .map(|k| {
-                                    let (l, u) = data.dims[k];
-                                    format!("{}..{}", l, u)
-                                })
-                                .collect();
-                            let idxs: Vec<String> = vals.iter().map(|v| v.as_string()).collect();
-                            return Err(VbaError::runtime(format!(
-                                "{}({}): index out of bounds ({})",
-                                name,
-                                idxs.join(", "),
-                                dims.join(", ")
-                            )));
-                        }
-                    }
-                }
-                // 3b) Обект (Collection / Dictionary) → `obj(i)` е `obj.Item(i)`.
-                // VBA позволява `coll(1)` като shorthand за `coll.Item(1)`.
-                // Без това `Data(i)` се третира като извикване на процедура
-                // `Data` и гърми с "неизвестна процедура".
-                if let Some(VbaValue::Object(id)) = self.env.value(name) {
-                    let t = self
-                        .objects
-                        .get(id)
-                        .map(|o| o.type_name.to_lowercase())
-                        .unwrap_or_default();
-                    if t == "collection" {
-                        return self.collection_call(id, "item", &vals);
-                    }
-                    if t == "dictionary" {
-                        return self.dictionary_call(id, "item", &vals);
-                    }
                 }
                 // 4) Всичко останало
                 self.invoke(name, &vals)
